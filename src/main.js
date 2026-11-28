@@ -922,6 +922,12 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
   if (op && op.op === 'moveMain' && win) { applyDeck({ ...deckNow(), x: Math.round(op.x), y: Math.round(op.y) }); const [x, y] = win.getPosition(); cfg.pos = { x: x + off.x, y: y + off.y }; }
   const fc = op && op.op === 'fakeState' && FAKE.find((x) => x.key === op.key);
   if (fc && ['working', 'waiting', 'done', 'error', 'idle'].includes(op.state)) { fc.state = op.state; fc.at = Date.now(); pushState(); }
+  if (op && op.op === 'size') { // a panel height / width you would set by dragging its edges
+    if ('maxHeight' in op) cfg.maxHeight = op.maxHeight == null ? null : Number(op.maxHeight);
+    if (op.width) cfg.width = Number(op.width);
+    pushState();
+    fitWindow();
+  }
 });
 
 // Right-click on a session in a window too small for Flocklet's own menu (a dock): the same choices, Windows' menu.
@@ -1261,7 +1267,18 @@ function boardOp(op) {
   pushState();
   fitWindow();
 }
-ipcMain.on('ui:board', (_e, op) => boardOp(op));
+ipcMain.on('ui:board', (e, op) => {
+  if (op && op.op === 'askDelete') { const b = boardById(op.id); if (b) askDelete(b, BrowserWindow.fromWebContents(e.sender)); return; }
+  boardOp(op);
+});
+// Delete a board after asking, in Windows' own dialog (from the menu, or a window too small for Flocklet's own).
+async function askDelete(b, w) {
+  const n = (lastCards || []).filter((c) => c.board === b.id).length;
+  const opts = { type: 'warning', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, title: 'Flocklet',
+    message: `Delete the board "${b.name}"?`, detail: n ? `Its ${n} session${n > 1 ? 's go' : ' goes'} back to Main.` : 'It has no sessions.' };
+  const { response } = w && !w.isDestroyed() ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts);
+  if (response === 0 && boardById(b.id)) boardOp({ op: 'delete', id: b.id });
+}
 // A tab or toggle dragged out of the window: the board gets a window of its own right there (unstuck),
 // or, dropped on Main, it lives on Main's card.
 function placeBoardAt(b, p, target) {
@@ -1289,7 +1306,7 @@ ipcMain.on('ui:boardMenu', (e, id) => {
     !b.inside && b.stuck && { label: 'Unstick', click: go({ op: 'unstick' }) },
     { label: 'Same style as Main', type: 'checkbox', checked: !b.theme, click: go({ op: 'theme', theme: b.theme ? null : cfg.theme }) },
     { type: 'separator' },
-    { label: 'Delete board (its sessions go back to Main)', click: go({ op: 'delete' }) },
+    { label: 'Delete board…', click: () => askDelete(b, w) },
   ].filter(Boolean) : [
     { label: 'Hide all boards', enabled: cfg.boards.some((x) => (x.inside ? cfg.view === x.id : x.visible)), click: go({ op: 'hideAll' }) },
     { label: 'Bring back the ones you hid', enabled: cfg.hiddenByAll.length > 0, click: go({ op: 'restore' }) },

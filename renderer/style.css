@@ -564,6 +564,9 @@ button.mini.pickable:hover { outline: 2px solid color-mix(in srgb, var(--pc) 55%
 }
 .shell > .panel { grid-area: 3 / 3; align-self: start; min-width: 0; width: calc(var(--deckw) - 16px); max-height: 100%; }
 .shell > .panel.fixed { height: min(var(--deckh, 100%), 100%); }
+/* A sidebar beside the cards is never longer than them: when the window is taller than the panel (the sidebar needs
+   its length, the Sessions card is taller, a size left from another layout), the panel takes the sidebar's length. */
+.shell.side-left > .panel:not(.dock):not(.collapsed), .shell.side-right > .panel:not(.dock):not(.collapsed) { align-self: stretch; height: auto; }
 .shell.side-left > .rail { grid-area: 3 / 2; margin-right: 6px; }
 .shell.side-right > .rail { grid-area: 3 / 4; margin-left: 6px; }
 .shell.side-top > .rail { grid-area: 2 / 3; margin-bottom: 6px; }
@@ -956,6 +959,22 @@ html.from-tabs .rwins .rslot { display: block; }
   transition: opacity 0.15s, filter 0.15s;
 }
 .rdot { position: absolute; right: 2px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
+/* a board's trash: a red dot in the top-left corner while you point at the button */
+.rdel { position: absolute; left: -5px; top: -5px; z-index: 3; width: 16px; height: 16px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--err); color: #fff; box-shadow: 0 1px 3px var(--shadow), 0 0 0 1.5px var(--bg);
+  opacity: 0; transform: scale(0.5); pointer-events: none; transition: opacity 0.12s, transform 0.16s cubic-bezier(.3, 1.6, .5, 1); }
+.rdel .ic, .rdel .ic svg { width: 10px; height: 10px; stroke-width: 1.8; }
+.rbtn:hover > .rdel { opacity: 1; transform: none; pointer-events: auto; }
+.rdel:hover { transform: scale(1.15); background: color-mix(in srgb, var(--err) 82%, #000); }
+html.carrying .rdel { display: none; }
+/* asking before a delete */
+.ctxmenu.confirm { width: 230px; padding: 10px; }
+.cfhead { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 12.5px; }
+.cfname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cftext { margin: 6px 0 10px; color: var(--text-2); font-size: 12px; }
+.cfbtns { display: flex; justify-content: flex-end; gap: 6px; }
+.b.primary.danger { background: var(--err); color: #fff; display: inline-flex; align-items: center; gap: 5px; }
+.b.primary.danger:not(:disabled):hover { background: color-mix(in srgb, var(--err) 82%, #000); }
 .rall { opacity: 0.7; }
 .rall:hover { opacity: 1; }
 /* a window you can drop on lights up */

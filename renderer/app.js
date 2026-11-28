@@ -209,6 +209,34 @@ function sessionMenu(e, c, where) {
   ctx.style.top = `${Math.max(6, Math.min(e.clientY, innerHeight - r.height - 6))}px`;
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) ctx.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 120, easing: 'ease-out' });
 }
+// Delete a board, after asking. In this window's style next to the trash button; Windows' own dialog where it
+// would not fit (just the sidebar).
+function askDeleteBoard(e, b) {
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  if (innerWidth < 260 || innerHeight < 150) { api.board({ op: 'askDelete', id: b.id }); return; }
+  const n = (state.cards || []).filter((c) => c.board === b.id).length;
+  const cancel = h('button', { class: 'b', onclick: () => closeMenu() }, 'Cancel');
+  ctx = h('div', { class: 'ctxmenu confirm', role: 'alertdialog', 'aria-label': `Delete ${b.name}?` },
+    h('div', { class: 'cfhead' }, boardSquare(b), h('span', { class: 'cfname' }, `Delete “${b.name}”?`)),
+    h('div', { class: 'cftext' }, n ? `Its ${n} session${n > 1 ? 's go' : ' goes'} back to Main.` : 'It has no sessions.'),
+    h('div', { class: 'cfbtns' }, cancel,
+      h('button', { class: 'b primary danger', onclick: () => { closeMenu(); api.board({ op: 'delete', id: b.id }); } }, icon('trash'), 'Delete')));
+  document.body.append(ctx);
+  const a = e.currentTarget.getBoundingClientRect();
+  const r = ctx.getBoundingClientRect();
+  const right = a.right + 8 + r.width <= innerWidth;
+  const x = right ? a.right + 8 : a.left - r.width - 8;
+  const y = right || a.left - r.width - 8 >= 0 ? a.top - 6 : a.bottom + 8; // beside it, or under it (a sidebar on top)
+  ctx.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`;
+  ctx.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) ctx.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 120, easing: 'ease-out' });
+  cancel.focus();
+}
+// The red trash in a board button's corner (shown on hover).
+const delBtn = (b) => h('span', { class: 'rdel', role: 'button', 'aria-label': `Delete ${b.name}`, title: `Delete ${b.name}`,
+  onclick: (e) => askDeleteBoard(e, b) }, icon('trash'));
 document.addEventListener('pointerdown', (e) => { if (ctx && !e.target.closest('.ctxmenu')) closeMenu(); }, true);
 document.addEventListener('keydown', (e) => { if (ctx && e.key === 'Escape') { e.stopPropagation(); closeMenu(); } }, true);
 window.addEventListener('blur', closeMenu);
@@ -826,7 +854,7 @@ function railTabs(ui, cards) {
     return pingOn(h('button', { class: `rbtn rtab${view === b.id ? ' on' : ''}`, 'data-drop': `board:${b.id}`, 'data-board': b.id, 'aria-label': b.name,
       title: `${b.name}${needs(n)}: show it on the main card · drag it out of Flocklet for its own window · right-click for more`,
       onclick: () => { unhide(); api.board({ op: 'view', id: b.id }); }, oncontextmenu: (e) => { e.preventDefault(); api.boardMenu(b.id); } },
-    boardSquare(b), newsDot(n)), view === b.id ? '-' : b.id);
+    boardSquare(b), newsDot(n), delBtn(b)), view === b.id ? '-' : b.id);
   };
   return h('div', { class: 'rsec rtabs', title: '' },
     pingOn(h('button', { class: `rbtn rtab home${view || ui.mainHidden ? '' : ' on'}`, 'data-drop': 'main', 'aria-label': 'Main',
@@ -852,7 +880,7 @@ function railWindows(ui, cards) {
       title: `${b.name}${needs(n)}: ${b.visible ? 'hide' : 'show'} its window · drag it onto the tabs to put it on the main card · right-click for more`,
       onclick: () => { if (state.ui.panelsHidden) { unhide(); return; } api.board({ op: 'toggle', id: b.id }); },
       oncontextmenu: (e) => { e.preventDefault(); api.boardMenu(b.id); } },
-    boardSquare(b), h('span', { class: 'rwin' }), newsDot(n)), b.visible ? '-' : b.id);
+    boardSquare(b), h('span', { class: 'rwin' }), newsDot(n), delBtn(b)), b.visible ? '-' : b.id);
   };
   return h('div', { class: `rsec rwins${outside.length ? '' : ' empty'}` },
     outside.map(toggle),
@@ -1287,6 +1315,17 @@ function railLength() {
   const sum = kids.reduce((n, el) => n + (down ? el.offsetHeight : el.offsetWidth), 0) + gap * kids.length;
   return Math.ceil(sum + (down ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 12);
 }
+// How tall a list's content is (where its last child ends), not its box: a panel stretched beside the sidebar has a
+// taller box, and reporting that would keep the window from ever shrinking back.
+function listContent(list) {
+  const cs = getComputedStyle(list);
+  let bottom = list.offsetTop + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop); // empty: just its padding
+  for (const k of list.children) {
+    if (!k.offsetParent) continue; // not shown
+    bottom = Math.max(bottom, k.offsetTop + k.offsetHeight + (parseFloat(getComputedStyle(k).marginBottom) || 0));
+  }
+  return Math.ceil(bottom - list.offsetTop + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth));
+}
 function reportSize() {
   const panel = document.getElementById('panel');
   if (VIEW === 'carry') return;
@@ -1299,7 +1338,7 @@ function reportSize() {
       listFull = el.scrollHeight;
       if (el.classList.contains('off')) continue;
     }
-    const own = isList ? el.scrollHeight : el.offsetHeight;
+    const own = isList ? listContent(el) : el.offsetHeight;
     height += own + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
   }
   const ps = getComputedStyle(panel);

@@ -45,6 +45,7 @@
     dockin: '<svg viewBox="0 0 16 16"><path d="M7 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9M13.5 2.5 8.5 7.5M8.5 3.8v3.7h3.7" /></svg>',
     back: '<svg viewBox="0 0 16 16"><path d="M9.5 4 5.5 8l4 4" /></svg>',
     popout: '<svg viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 8 8M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" /></svg>',
+    trash: '<svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.4 4.5l.7 8.5h5.8l.7-8.5M6.9 7v3.6M9.1 7v3.6" /></svg>',
     layers: '<svg viewBox="0 0 16 16"><path d="M8 2.5 14 5.5 8 8.5 2 5.5z" /><path d="M2 8.5l6 3 6-3" /><path d="M2 11.2l6 3 6-3" /></svg>',
     brush: '<svg viewBox="0 0 16 16"><path d="M13.5 2.5 7.8 8.2M9.3 9.7 6.3 6.7M6.3 9.7c-1.6-.3-3 .7-3 2.3 0 .6-.3 1-.8 1.3 1.7.7 4.3.3 4.8-1.7" /></svg>',
   };

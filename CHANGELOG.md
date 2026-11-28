@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.7
+
+- Board buttons in the sidebar (tabs and window toggles) get a red trash in the corner on hover (`.rdel`). It asks
+  first: Flocklet's own box beside the button (`askDeleteBoard`), or Windows' dialog in a window too small for it
+  (`op: 'askDelete'` → `askDelete` in main). The right-click "Delete board…" asks too.
+- A side sidebar is never longer than the cards beside it: the panel stretches to the sidebar's length
+  (`.shell.side-left/right > .panel`, not the dock or the minimised bar).
+- Fix: the page reported a list's box height as its content (`scrollHeight`), so a stretched panel kept the window
+  from shrinking back; `listContent` measures where the last child ends.
+- Dev copy tests: `test:op` `size` sets the panel's height / width.
+
 ## 0.6.6
 
 - Magnet on what you see (`insetsOf`, `shown`): stuck panels 6 px apart (windows overlap their clear margins),
