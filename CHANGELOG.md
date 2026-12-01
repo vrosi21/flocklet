@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.8
+
+- A board tab you are on minimises the main card when clicked (`mainHidden`), like Home; clicked again, the card comes
+  back on that tab. Tabs are `on` only while the card is out.
+- Fix: a minimised main card still counted as seen (`lookedAt`), so its tab never showed news; Home shows news while
+  minimised too.
+
 ## 0.6.7
 
 - Board buttons in the sidebar (tabs and window toggles) get a red trash in the corner on hover (`.rdel`). It asks

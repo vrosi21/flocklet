@@ -1,2 +1,2 @@
-- **Delete a board from the sidebar.** Point at a board's button in the sidebar: a red trash appears in its corner. Flocklet asks before it deletes, and the board's sessions go back to Main. The right-click "Delete board…" asks first too.
-- **The sidebar no longer sticks out.** Beside the cards, the sidebar and the panel are now always the same length, and the window shrinks back after the Sessions card closes.
+- **Click the tab you're on to minimise.** Clicking the sidebar tab that the main card is showing minimises the card, on a board's tab as well as on Home. Click it again to bring the card back.
+- **News while minimised.** When a session finishes on the tab you minimised, that tab now shows its dot.

@@ -848,13 +848,20 @@ function pingOn(el, id) {
 // Main's card shows one board at a time: Main itself, or a board that lives on it. Drop a session on a tab to move it.
 function railTabs(ui, cards) {
   const view = ui.boardView || null;
-  const home = view ? news(cards, null) : quiet;
+  const home = view || ui.mainHidden || ui.panelsHidden ? news(cards, null) : quiet; // news unless Main's card is in front of you
+  const shown = !ui.mainHidden && !ui.panelsHidden; // the main card is out (not minimised, not hidden)
   const tab = (b) => {
-    const n = view === b.id ? quiet : news(cards, b.id);
-    return pingOn(h('button', { class: `rbtn rtab${view === b.id ? ' on' : ''}`, 'data-drop': `board:${b.id}`, 'data-board': b.id, 'aria-label': b.name,
-      title: `${b.name}${needs(n)}: show it on the main card · drag it out of Flocklet for its own window · right-click for more`,
-      onclick: () => { unhide(); api.board({ op: 'view', id: b.id }); }, oncontextmenu: (e) => { e.preventDefault(); api.boardMenu(b.id); } },
-    boardSquare(b), newsDot(n), delBtn(b)), view === b.id ? '-' : b.id);
+    const on = shown && view === b.id;
+    const n = on ? quiet : news(cards, b.id);
+    return pingOn(h('button', { class: `rbtn rtab${on ? ' on' : ''}`, 'data-drop': `board:${b.id}`, 'data-board': b.id, 'aria-label': b.name,
+      title: on ? `${b.name}: click again to minimise the card (the sidebar and your boards stay) · drag it out of Flocklet for its own window · right-click for more`
+        : `${b.name}${needs(n)}: show it on the main card · drag it out of Flocklet for its own window · right-click for more`,
+      onclick: () => {
+        if (on) api.set({ mainHidden: true }); // you are on it: minimise the card, like Home
+        else { unhide(); api.board({ op: 'view', id: b.id }); }
+      },
+      oncontextmenu: (e) => { e.preventDefault(); api.boardMenu(b.id); } },
+    boardSquare(b), newsDot(n), delBtn(b)), on ? '-' : b.id);
   };
   return h('div', { class: 'rsec rtabs', title: '' },
     pingOn(h('button', { class: `rbtn rtab home${view || ui.mainHidden ? '' : ' on'}`, 'data-drop': 'main', 'aria-label': 'Main',
@@ -1146,7 +1153,7 @@ function render() {
   const panel = document.getElementById('panel');
   if (VIEW === 'main') { // what is in front of you counts as seen: Main's card, and board windows that show
     const now = Date.now();
-    if (!ui.panelsHidden && !ui.collapsed && !ui.dock) lookedAt.set(bid(myBoard()), now);
+    if (!ui.panelsHidden && !ui.mainHidden && !ui.collapsed && !ui.dock) lookedAt.set(bid(myBoard()), now); // (not while minimised)
     for (const b of ui.boards || []) if (!b.inside && b.visible) lookedAt.set(b.id, now);
   }
   if (ui.board && ui.board.fresh && !renaming && (VIEW === 'board' || ui.boardView === ui.board.id)) { // just made: name it
