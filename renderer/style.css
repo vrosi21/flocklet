@@ -1228,3 +1228,72 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .m-env { fill: #fff8ec; stroke: #262630; stroke-width: 1.1; }
 .m-flap { fill: none; stroke: #262630; stroke-width: 1.1; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .wsay, .wsay i { animation: none; } .wplane.glide { transition: none; } }
+
+/* pet world environments: tabs; each has the rooms you pick (All rooms: every one), their places, minimised rooms, view */
+.wtabs { flex: 0 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
+.wtab { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; font-weight: 650;
+  color: var(--muted); background: none; white-space: nowrap; transition: background 0.12s, color 0.12s; }
+.wtab:hover { background: var(--hover); color: var(--text); }
+.wtab.on { background: var(--card-hi); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); padding-right: 6px; }
+.wtab.new { width: 32px; padding: 0; justify-content: center; }
+.wtab .ic, .wtab .ic svg { width: 14px; height: 14px; }
+.wtname { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.wtx { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--muted); opacity: 0.35; }
+.wtab.on:hover .wtx, .wtab:focus-visible .wtx { opacity: 1; }
+.wtx:hover { background: var(--hover-2); color: var(--text); }
+.wtx .ic, .wtx .ic svg { width: 12px; height: 12px; }
+input.wtab.edit { width: 180px; color: var(--text); background: var(--field); border: 1.5px solid var(--accent); outline: none; font: inherit; font-weight: 650; }
+.wtab.ask { gap: 6px; padding: 0 4px 0 12px; color: var(--text); background: color-mix(in srgb, var(--err) 16%, var(--card-hi)); }
+.wtbtn.sm { height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
+.wtbtn.danger { background: var(--err); color: var(--ink); }
+.wadd { position: relative; flex: none; }
+.waddlist { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 230px; max-height: 60vh; overflow: auto; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; border-radius: 12px; background: var(--card); box-shadow: var(--float), 0 0 0 1px var(--line); }
+.wpick { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; color: var(--text);
+  background: none; white-space: nowrap; font-weight: 600; }
+.wpick:hover { background: var(--hover); }
+.wpname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wpick .bsq.home { background: color-mix(in srgb, var(--accent) 22%, var(--card-hi)); color: var(--accent); }
+.wpick .bsq.home .ic, .wpick .bsq.home .ic svg { width: 13px; height: 13px; }
+.wnone { padding: 8px 10px; color: var(--muted); font-size: 12px; }
+.wempty { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 5; width: min(380px, calc(100% - 32px)); padding: 18px;
+  display: flex; flex-direction: column; gap: 2px; border-radius: 16px; background: var(--card); box-shadow: var(--float), 0 0 0 1px var(--line); cursor: default; }
+.wempty h2 { margin: 0 0 4px; font-family: var(--font-title); font-size: 15px; }
+.wempty p { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+/* a room's own buttons; minimised: its name bar, and its pets small */
+.rbtn { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: -4px; border-radius: 7px; color: var(--muted);
+  background: none; opacity: 0.5; transition: opacity 0.12s, background 0.12s; }
+.rhead:hover .rbtn, .room.min .rbtn, .rbtn:focus-visible { opacity: 1; }
+.rbtn:hover { background: var(--hover-2); color: var(--text); }
+.rbtn .ic, .rbtn .ic svg { width: 13px; height: 13px; }
+.room.min .rhead { border-bottom: 0; }
+.rminis { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0 10px 10px; }
+.rmini { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--hover); cursor: pointer; }
+.rmini:hover { background: var(--hover-2); }
+.rmini.waiting { background: color-mix(in srgb, var(--warn) 24%, transparent); box-shadow: inset 0 0 0 1.5px var(--warn); }
+.rmini.limited { opacity: 0.6; }
+.rmini .pet { width: 26px; height: 26px; }
+.rminin { padding: 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
+
+/* the pet world's side card: the normal view's Sessions / Settings */
+.wside { position: absolute; top: 60px; right: 8px; bottom: 8px; z-index: 30; width: 370px; max-width: calc(100% - 16px);
+  border-radius: calc(var(--radius-panel) + 4px); background: var(--bg); box-shadow: var(--float), 0 0 0 1px var(--line); }
+.wside[hidden] { display: none; }
+.wside .dtop { padding: 10px 10px 4px 12px; }
+.wsep { flex: none; width: 1px; height: 22px; background: var(--line); }
+.wcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums; background: var(--hover-2); color: var(--text-2); }
+@media (max-width: 1500px) { .wtools .wtbtn:not(.primary) .lbl { display: none; } .wtools .wtbtn:not(.primary):not(.zpct):not(.sq) { padding: 0 9px; } }
+/* a room's menu: style tiles, light / dark, icon */
+.ctxmenu.wroom { width: 300px; max-width: 300px; }
+.wstyles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px 2px 4px; }
+.wstyle { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; color: var(--text); text-align: left; white-space: nowrap; }
+.wstyle:hover { background: var(--hover); }
+.wstyle.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.wstyle .pdot { width: 16px; height: 16px; }
+.wroom .seg { display: flex; margin: 0 4px 6px; }
+.wroom .seg .segb { flex: 1; padding: 0 4px; }
+.wroom .iconpick { padding: 2px 6px 4px; }
+input.rname.redit { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 7px; border: 1.5px solid var(--room); background: var(--field);
+  color: var(--text); outline: none; font-family: var(--font-body); font-size: 13px; font-weight: 650; }
+.wpop .petpop { margin-top: 6px; }

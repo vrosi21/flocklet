@@ -225,7 +225,8 @@ function sessionMenu(e, c, where) {
     item(c.pinned ? 'Unpin' : 'Pin: keep this card', icon('pin'), () => api.pin(c.key, !c.pinned)),
     c.group === 'active' && !c.pinned && item('Hide this card', icon('close'), () => api.hideCard(c.id)),
     item(c.quiet ? 'Turn notifications on' : 'Mute notifications', icon(c.quiet ? 'bell' : 'bellOff'), () => api.quiet(c.key, !c.quiet)),
-    where !== 'dock' && where !== 'world' && item('Pet and colour', icon('brush'), () => togglePetMenu(c, where)),
+    // after this click is done: a click outside a pet menu closes it (document listener below)
+    where !== 'dock' && item('Pet and colour', icon('brush'), () => setTimeout(() => (where === 'world' ? window.worldPetPick(c) : togglePetMenu(c, where)), 0)),
     h('div', { class: 'ctxsep' }),
     h('div', { class: 'ctxlabel' }, 'Move to'),
     boards.map((b) => item(b.name, b.id ? boardSquare(b) : icon('home'), () => api.board({ op: 'move', id: b.id, items: { keys: [c.key], name: c.name } }))),

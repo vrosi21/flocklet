@@ -1,3 +1,4 @@
-- **Pets talk.** When a session messages another one, or starts a new one, its pet walks over in the pet world and they chat in speech bubbles (never the words), then it goes back to its desk. To a pet in another room, it goes to the door and a letter flies over.
-- **Pan and zoom the pet world.** Drag the floor to look around, use the wheel to zoom, and press Fit to see every room. Rooms can now go anywhere, even off the first screen, and the world opens where you left it.
-- **Rooms in their board's style.** Each room shows its board's colours, light or dark, font and pattern.
+- **Environments in the pet world.** Tabs across the top: All rooms, plus your own with just the rooms you pick. A room is the same in every one; where it sits, how big it is and whether it is minimised is each environment's own.
+- **Minimise rooms.** A minimised room is a name bar with its pets shown small, so you still see who needs you.
+- **Everything from the normal view, in the pet world.** Sessions and Settings open at the side (search, pin, mute, pet and colour, every setting). Right-click a room to rename it or give it a style or icon, and make new rooms there.
+- **Fix:** "Pet and colour" in a session's right-click menu now opens instead of closing at once.

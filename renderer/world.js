@@ -9,6 +9,10 @@
 // letter flies over.
 // The world is a canvas (rooms.js): rooms go anywhere; drag the floor (or with the middle button) to look around,
 // the wheel to zoom, Fit to see every room. Each room wears its board's style (palette, look, light or dark).
+// Environments are tabs: "All rooms" has every room, the others the rooms you pick; a room is the same board in each,
+// only its place, size and being minimised (a name bar with its pets small) are that environment's own.
+// What the normal view has is here too: Sessions and Settings in a card at the side, a room's menu (right-click:
+// rename, style, icon, more), a new room, a pet's pet and colour.
 // Loaded after app.js and uses its globals (state, api, VIEW, h, pet, icon, kbd, P, T, petColor, card, emote,
 // sessionMenu, closeMenu, bubbleOf, bubbleSig, seenBubbles, dockWord, WAIT_LABEL, boardSquare, systemDark).
 (function () {
@@ -22,7 +26,9 @@
   const bar = h('div', { class: 'wtools' });
   const plane = h('div', { class: 'wplane' }); // the canvas: the rooms are on it, the camera moves and scales it
   const map = h('div', { class: 'wmap' }, plane);
-  const root = h('div', { id: 'world', class: 'world' }, bar, map);
+  const side = h('aside', { class: 'wside drawer', 'aria-label': 'Sessions and settings' }); // the normal view's Sessions / Settings card
+  side.hidden = true;
+  const root = h('div', { id: 'world', class: 'world' }, bar, map, side);
   document.body.append(root);
 
   const L = window.FlockletLife;
@@ -38,9 +44,17 @@
   let drag = null;
   let swallow = false; // the click that ends a drag is not a click
   let missed = false; // a render that waited for a drag to end
-  let cam = null; // where you look ({ x, y, z }, rooms.js): from main when the world opens, then yours
+  let cam = null; // where you look ({ x, y, z }, rooms.js): from main when an environment opens, then yours
+  let envId = null; // the environment (tab) you see
+  let renaming = null; // { id, value }: a tab you rename (the toolbar is left alone while you type)
+  let askDel = null; // the tab whose delete asks first
+  let adding = false; // the "add a room" list is open
+  let sideOn = null; // 'sessions' | 'settings': the card at the side
+  let roomRenaming = null; // { id, value, focus }: a room's name you edit in its bar
+  let pendingNew = null; // { env, before, at }: a room you just made (named next; in this environment too)
 
-  const rooms = (ui) => [{ id: 'main', name: 'Main', board: null }, ...(ui.boards || []).map((b) => ({ id: b.id, name: b.name, board: b }))];
+  const allRooms = (ui) => [{ id: 'main', name: 'Main', board: null }, ...(ui.boards || []).map((b) => ({ id: b.id, name: b.name, board: b }))];
+  const rooms = (ui) => { const here = (ui.world && ui.world.ids) || ['main']; return allRooms(ui).filter((r) => here.includes(r.id)); }; // this environment's
   const pets = () => state.cards.filter((c) => c.group === 'active');
   const roomOf = (c, ids) => (c.board && ids.has(c.board) ? c.board : 'main');
   const rectOf = (id) => localRects.get(id) || (state.ui.world && state.ui.world.rooms[id]) || { x: 0.02, y: 0.02, w: 0.3, h: 0.3 };
@@ -105,9 +119,45 @@
   // its classes from what it does: walking (and which way), pacing, at its desk, its pet state
   const looks = (p) => `s-${p.ps || 'idle'}${p.mode === 'walk' ? ' walking' : ''}${p.mode === 'walk' && p.speed < L.WALK ? ' pace' : ''}${p.facing < 0 ? ' left' : ''}${p.mode === 'desk' ? ' atdesk' : ''}`;
 
-  function roomEl(r, mine, names, box) {
+  const square = (r) => (r.board ? boardSquare(r.board) : h('span', { class: 'bsq home' }, icon('home')));
+  const minimise = (id, on) => api.world({ op: 'min', env: envId, room: id, on });
+  // A minimised room's pets, small: you still see who works and who needs you. Click one: its chat.
+  function minis(r, mine) {
+    if (!mine.length) return null;
+    return h('div', { class: 'rminis' }, mine.slice(0, 8).map((c) => h('span', { class: `rmini ${c.limited ? 'limited' : c.state}`, style: petColor(c),
+      role: 'button', tabindex: '0', title: `${c.name}: ${c.state === 'waiting' && c.waiting ? (WAIT_LABEL[c.waiting.kind] || 'Needs you') : dockWord(c)} · ${c.canJump ? 'click: open the chat' : 'click: open the room'}`,
+      onclick: () => (c.canJump ? tap(c) : minimise(r.id, false)), oncontextmenu: (e) => sessionMenu(e, c, 'world') }, pet(c.pet, P.petState(c)))),
+    mine.length > 8 && h('span', { class: 'rminin' }, `+${mine.length - 8}`));
+  }
+  function roomEl(r, mine, names, box, min, all) {
     const rect = rectOf(r.id);
     const t = r.board && r.board.theme; // its board's style (Main's room has the window's own)
+    const waiting = mine.filter((c) => c.state === 'waiting').length;
+    const head = h('header', { class: 'rhead', title: `${r.name}: drag to move this room · double-click: ${min ? 'open it' : 'minimise it'}`,
+      ondblclick: (e) => { if (!e.target.closest('.rbtn')) minimise(r.id, !min); } },
+    square(r),
+    roomRenaming && roomRenaming.id === r.id
+      ? h('input', { class: 'rname redit', value: roomRenaming.value, maxlength: '40', 'aria-label': 'Room name',
+        oninput: (e) => { roomRenaming.value = e.target.value; },
+        onkeydown: (e) => {
+          e.stopPropagation(); // typing is not zooming, Esc does not leave the world
+          if (e.key === 'Enter') { e.preventDefault(); endRoomRename(true); } else if (e.key === 'Escape') { e.preventDefault(); endRoomRename(false); }
+        },
+        onblur: () => endRoomRename(true) })
+      : h('span', { class: 'rname' }, r.name),
+    waiting > 0 && h('span', { class: 'rwait', title: `${waiting} need${waiting > 1 ? '' : 's'} you` }, String(waiting)),
+    h('span', { class: 'rcount', title: `${mine.length} session${mine.length === 1 ? '' : 's'}` }, String(mine.length)),
+    h('button', { class: 'rbtn', title: 'More: rename, style, icon…', 'aria-label': `${r.name}: more`, onclick: (e) => roomMenu(e, r, min, all) }, icon('more')),
+    h('button', { class: 'rbtn', title: min ? 'Open this room' : 'Minimise this room (here only)', 'aria-label': min ? `Open ${r.name}` : `Minimise ${r.name}`,
+      onclick: () => minimise(r.id, !min) }, icon(min ? 'expand' : 'minimise')),
+    !all && h('button', { class: 'rbtn', title: 'Take this room out of this environment (it stays in the others)', 'aria-label': `Take ${r.name} out`,
+      onclick: () => api.world({ op: 'envRemove', env: envId, room: r.id }) }, icon('close')));
+    const look = t ? { 'data-palette': t.palette, 'data-look': t.look, 'data-mode': T.resolveMode(t, systemDark()) } : {};
+    const menu = (e) => roomMenu(e, r, min, all);
+    if (min) {
+      return h('section', { class: `room min${r.board ? '' : ' home'}`, 'data-room': r.id, ...look, oncontextmenu: menu,
+        style: `left:${pct(rect.x)};top:${pct(rect.y)};width:min(${pct(rect.w)}, 320px);z-index:${1 + zOrder.indexOf(r.id)}` }, head, minis(r, mine));
+    }
     const w = Math.max(1, rect.w * box.width);
     const fh = Math.max(1, rect.h * box.height - 38); // the floor, below the room's name
     const aspect = w / fh;
@@ -132,34 +182,186 @@
       const d = deskOf.get(c.key);
       return h('span', { class: `wdesk${deskOn(c.key) ? ' on' : ''}`, 'data-desk': c.key, style: `left:${pct(d.x)};top:${pct(d.y)};z-index:${zOf(d) + 1}` });
     });
-    const waiting = mine.filter((c) => c.state === 'waiting').length;
-    return h('section', { class: `room${r.board ? '' : ' home'}`, 'data-room': r.id,
-      ...(t ? { 'data-palette': t.palette, 'data-look': t.look, 'data-mode': T.resolveMode(t, systemDark()) } : {}),
+    return h('section', { class: `room${r.board ? '' : ' home'}`, 'data-room': r.id, ...look, oncontextmenu: menu,
       style: `left:${pct(rect.x)};top:${pct(rect.y)};width:${pct(rect.w)};height:${pct(rect.h)};z-index:${1 + zOrder.indexOf(r.id)}` },
-    h('header', { class: 'rhead', title: `${r.name}: drag to move this room` },
-      r.board ? boardSquare(r.board) : h('span', { class: 'bsq home' }, icon('home')),
-      h('span', { class: 'rname' }, r.name),
-      waiting > 0 && h('span', { class: 'rwait', title: `${waiting} need${waiting > 1 ? '' : 's'} you` }, String(waiting)),
-      h('span', { class: 'rcount', title: `${mine.length} session${mine.length === 1 ? '' : 's'}` }, String(mine.length))),
+    head,
     h('div', { class: 'rfloor' }, kids.length ? [...deskKids, ...kids] : h('span', { class: 'rempty' }, 'No one here. Drag a pet in.')),
     h('span', { class: 'rgrow', title: 'Drag to resize this room' }));
   }
 
-  function tools(names) {
+  // ---- a room's menu (right-click it, or its ⋯): rename, minimise, style, icon, more ----
+  function roomMenu(e, r, min, all) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu();
+    const b = r.board;
+    const t = (b ? b.theme : state.ui.theme) || T.DEFAULT;
+    const setStyle = (theme) => { closeMenu(); if (b) api.board({ op: 'theme', id: b.id, theme }); else api.set({ theme }); }; // Main's room: Main's style
+    const item = (label, lead, fn) => h('button', { class: 'ctxi', role: 'menuitem', onclick: () => { closeMenu(); fn(); } },
+      h('span', { class: 'ctxic' }, lead), h('span', { class: 'ctxt' }, label));
+    ctx = h('div', { class: 'ctxmenu wroom', role: 'menu', 'aria-label': r.name },
+      h('div', { class: 'ctxhead' }, r.name),
+      b && item('Rename', icon('pencil'), () => { roomRenaming = { id: r.id, value: r.name, focus: true }; window.renderWorld(); }),
+      item(min ? 'Open it' : 'Minimise it (in this environment)', icon(min ? 'expand' : 'minimise'), () => minimise(r.id, !min)),
+      !all && item('Take it out of this environment', icon('close'), () => api.world({ op: 'envRemove', env: envId, room: r.id })),
+      h('div', { class: 'ctxsep' }),
+      h('div', { class: 'ctxlabel' }, b ? 'Style' : "Style (Main's)"),
+      h('div', { class: 'wstyles' }, T.PRESETS.map((pr) => h('button', { class: `wstyle${t.palette === pr.palette && t.look === pr.look ? ' on' : ''}`,
+        title: pr.blurb, onclick: () => setStyle({ ...t, palette: pr.palette, look: pr.look }) }, swatchDot(pr, 'pdot'), h('span', null, pr.name)))),
+      h('div', { class: 'seg' }, T.MODES.map((m) => h('button', { class: `segb${t.mode === m.id ? ' on' : ''}`, onclick: () => setStyle({ ...t, mode: m.id }) }, m.name))),
+      b && b.ownTheme && item('Same style as Main', icon('home'), () => api.board({ op: 'theme', id: b.id, theme: null })),
+      b && h('div', { class: 'ctxlabel' }, 'Icon'),
+      b && h('div', { class: 'iconpick' }, [null, ...BOARD_ICONS].map((k) => h('button', { class: `ipick${(b.icon || null) === k ? ' on' : ''}`,
+        title: k ? `Icon: ${k}` : 'Its first letter', 'aria-label': k || 'first letter', onclick: () => { closeMenu(); api.board({ op: 'icon', id: b.id, icon: k }); } },
+      k ? icon(k) : (b.name.trim()[0] || 'B').toUpperCase()))),
+      b && h('div', { class: 'ctxsep' }),
+      b && item('More: on Main, own window, delete…', icon('layers'), () => api.boardMenu(b.id)));
+    document.body.append(ctx);
+    const rr = ctx.getBoundingClientRect();
+    ctx.style.left = `${Math.max(6, Math.min(e.clientX, innerWidth - rr.width - 6))}px`;
+    ctx.style.top = `${Math.max(6, Math.min(e.clientY, innerHeight - rr.height - 6))}px`;
+  }
+  function endRoomRename(save) {
+    const r = roomRenaming;
+    if (!r) return;
+    roomRenaming = null;
+    if (save && r.value.trim()) api.board({ op: 'rename', id: r.id, name: r.value });
+    window.renderWorld();
+  }
+  // A new room (a new board): you name it in its bar; made in your own environment, it is in it too.
+  function newRoom() {
+    pendingNew = { env: envId, before: new Set((state.ui.boards || []).map((b) => b.id)), at: Date.now() };
+    api.board({ op: 'new' });
+  }
+  function caughtNew(w, every) {
+    if (!pendingNew) return;
+    const fresh = every.find((r) => r.board && !pendingNew.before.has(r.id));
+    if (fresh) {
+      if ((w.envs || []).some((e) => e.id === pendingNew.env && !e.all)) api.world({ op: 'envAdd', env: pendingNew.env, room: fresh.id });
+      roomRenaming = { id: fresh.id, value: fresh.name, focus: true };
+      pendingNew = null;
+    } else if (Date.now() - pendingNew.at > 5000) pendingNew = null;
+  }
+
+  // ---- the side card: the normal view's Sessions (search, groups, pin, mute, pet and colour) and Settings ----
+  function setSide(k) { sideOn = k; window.renderWorld(); }
+  function renderSide() {
+    side.hidden = !sideOn;
+    if (!sideOn) { side.replaceChildren(); return; }
+    // a rebuild: keep what you type in (and where), and each list's scroll
+    const a = document.activeElement;
+    const focused = a && side.contains(a) && a.dataset ? a.dataset.focus : null;
+    const caret = focused ? a.selectionStart : null;
+    const scrolls = new Map([...side.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]));
+    side.replaceChildren(
+      h('div', { class: 'dtop' },
+        h('div', { class: 'seg dtabs' }, [['sessions', 'Sessions'], ['settings', 'Settings']].map(([k, label]) =>
+          h('button', { class: `segb${sideOn === k ? ' on' : ''}`, onclick: () => setSide(k) }, label))),
+        h('span', { class: 'spacer' }),
+        btn('close', 'Close (Esc)', () => setSide(null), { class: 'ib small' })),
+      sideOn === 'sessions' ? browser(state.cards, state.ui) : settingsDrawer(state.ui));
+    for (const el of side.querySelectorAll('[data-scroll]')) if (scrolls.has(el.dataset.scroll)) el.scrollTop = scrolls.get(el.dataset.scroll);
+    const el = focused && side.querySelector(`[data-focus="${CSS.escape(focused)}"]`);
+    if (el) { el.focus(); if (caret != null) { try { el.setSelectionRange(caret, caret); } catch { /* not a text field */ } } }
+  }
+  // A pet's pet and colour (its menu): under its card when its pet is out here, else in Sessions.
+  window.worldPetPick = (c) => {
+    if (elOf.has(c.key)) { petFor = `deck:${c.key}`; open = c.key; seenBubbles.set(c.key, bubbleSig(c)); window.renderWorld(); return; }
+    sideOn = 'sessions';
+    togglePetMenu(c, 'list');
+  };
+
+  // ---- environments: tabs ----
+  function startRename(e) {
+    renaming = { id: e.id, value: e.name };
+    window.renderWorld();
+    const el = bar.querySelector('input.wtab');
+    if (el) { el.focus(); el.select(); }
+  }
+  function endRename(save) {
+    const r = renaming;
+    if (!r) return;
+    renaming = null;
+    if (save && r.value.trim()) api.world({ op: 'envRename', env: r.id, name: r.value });
+    window.renderWorld();
+  }
+  function tabs(w, all, allIds) {
+    const envs = w.envs || [];
+    return h('div', { class: 'wtabs', role: 'tablist', 'aria-label': 'Environments' }, envs.map((e, i) => {
+      const on = e.id === w.env;
+      if (renaming && renaming.id === e.id) {
+        return h('input', { class: 'wtab edit', value: renaming.value, maxlength: '40', 'aria-label': 'Environment name',
+          oninput: (ev) => { renaming.value = ev.target.value; },
+          onkeydown: (ev) => {
+            ev.stopPropagation(); // typing is not zooming, Esc does not leave the world
+            if (ev.key === 'Enter') { ev.preventDefault(); endRename(true); } else if (ev.key === 'Escape') { ev.preventDefault(); endRename(false); }
+          },
+          onblur: () => endRename(true) });
+      }
+      if (askDel === e.id) {
+        return h('span', { class: 'wtab ask' }, `Delete ${e.name}? Its rooms stay.`,
+          h('button', { class: 'wtbtn sm danger', onclick: () => { askDel = null; api.world({ op: 'envDelete', env: e.id }); } }, 'Delete'),
+          h('button', { class: 'wtbtn sm', onclick: () => { askDel = null; window.renderWorld(); } }, 'Keep'));
+      }
+      const n = on ? 0 : all.filter((c) => c.state === 'waiting' && e.ids.includes(roomOf(c, allIds))).length;
+      return h('button', { class: `wtab${on ? ' on' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false',
+        title: `${e.name}: ${e.ids.length} room${e.ids.length === 1 ? '' : 's'}${i < 9 ? ` (Ctrl+${i + 1})` : ''} · double-click: rename`,
+        onclick: () => { if (!on) api.world({ op: 'env', env: e.id }); }, ondblclick: () => startRename(e) },
+      h('span', { class: 'wtname' }, e.name),
+      n > 0 && h('span', { class: 'rwait', title: `${n} need${n > 1 ? '' : 's'} you there` }, String(n)),
+      on && h('span', { class: 'wtx', role: 'button', title: 'Rename', 'aria-label': `Rename ${e.name}`,
+        onclick: (ev) => { ev.stopPropagation(); startRename(e); } }, icon('pencil')),
+      on && !e.all && h('span', { class: 'wtx', role: 'button', title: 'Delete this environment (its rooms stay in the others)', 'aria-label': `Delete ${e.name}`,
+        onclick: (ev) => { ev.stopPropagation(); askDel = e.id; window.renderWorld(); } }, icon('close')));
+    }),
+    envs.length < R.MAX_ENVS && h('button', { class: 'wtab new', title: 'A new environment: you pick its rooms', 'aria-label': 'New environment',
+      onclick: () => api.world({ op: 'envNew' }) }, icon('plus')));
+  }
+  // The rooms that are not in this environment yet, to add.
+  function picks(w, every, all, allIds) {
+    const free = every.filter((r) => !(w.ids || []).includes(r.id));
+    if (!free.length) return h('div', { class: 'wnone' }, 'Every room is here already.');
+    return free.map((r) => h('button', { class: 'wpick', onclick: () => { adding = false; api.world({ op: 'envAdd', env: envId, room: r.id }); } },
+      square(r), h('span', { class: 'wpname' }, r.name), h('span', { class: 'rcount' }, String(all.filter((c) => roomOf(c, allIds) === r.id).length))));
+  }
+  function emptyEl(w, every, all, allIds) {
+    if ((w.ids || []).length) return null;
+    const e = (w.envs || []).find((x) => x.id === w.env);
+    return h('div', { class: 'wempty' }, h('h2', null, `${e ? e.name : 'This environment'} has no rooms yet`),
+      h('p', null, 'Pick the rooms to have here. They are the same rooms as everywhere else; where they sit, how big they are and whether they are minimised is this environment\'s own.'),
+      picks(w, every, all, allIds));
+  }
+
+  const lbl = (s) => h('span', { class: 'lbl' }, s); // hidden on a narrow screen (the button keeps its title)
+  function tools(names, w, all, allIds, every) {
+    const env = (w.envs || []).find((e) => e.id === w.env);
     return [
-      h('span', { class: 'wtitle' }, icon('fullscreen'), 'Pet world'),
-      h('span', { class: 'whint' }, 'Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom'),
+      h('span', { class: 'wtitle', title: 'Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
+        icon('fullscreen'), 'Pet world'),
+      tabs(w, all, allIds),
+      env && !env.all && h('div', { class: 'wadd' },
+        h('button', { class: `wtbtn${adding ? ' on' : ''}`, title: 'Add a room to this environment', 'aria-expanded': adding ? 'true' : 'false',
+          onclick: () => { adding = !adding; window.renderWorld(); } }, icon('plus'), lbl('Add room')),
+        adding && h('div', { class: 'waddlist' }, picks(w, every, all, allIds))),
       h('span', { class: 'spacer' }),
       h('div', { class: 'wzoom', role: 'group', 'aria-label': 'Zoom' },
         h('button', { class: 'wtbtn sq', title: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, icon('minus')),
         h('button', { class: 'wtbtn zpct', title: 'Back to 100 % (0)', onclick: () => zoomTo(1) }, `${Math.round(cam.z * 100)}%`),
         h('button', { class: 'wtbtn sq', title: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => zoomBy(1.25) }, icon('plus'))),
-      h('button', { class: 'wtbtn', title: 'Show every room (F)', onclick: fitAll }, icon('fit'), 'Fit'),
+      h('button', { class: 'wtbtn', title: 'Show every room (F)', onclick: fitAll }, icon('fit'), lbl('Fit')),
       h('button', { class: 'wtbtn', title: 'Put every room back on a tidy grid, and the view back to 100 %',
-        onclick: () => { cam = { ...R.CAM }; applyCam(true, true); api.world({ op: 'tidy' }); } }, icon('layers'), 'Tidy rooms'),
+        onclick: () => { cam = { ...R.CAM }; applyCam(false, true); api.world({ op: 'tidy', env: envId }); } }, icon('layers'), lbl('Tidy rooms')),
       h('button', { class: `wtbtn names${names ? ' on' : ''}`, 'aria-pressed': names ? 'true' : 'false',
         title: names ? 'Hide the names above the pets' : 'Show the names above the pets',
-        onclick: () => api.world({ op: 'names', on: !names }) }, icon('tag'), names ? 'Names on' : 'Names off'),
+        onclick: () => api.world({ op: 'names', on: !names }) }, icon('tag'), lbl(names ? 'Names on' : 'Names off')),
+      h('span', { class: 'wsep' }),
+      h('button', { class: 'wtbtn', title: 'A new room (a new board): name it in its bar', onclick: newRoom }, icon('plus'), lbl('New room')),
+      h('button', { class: `wtbtn${sideOn === 'sessions' ? ' on' : ''}`, title: 'Sessions: search, groups, pin, mute, pet and colour',
+        'aria-pressed': sideOn === 'sessions' ? 'true' : 'false', onclick: () => setSide(sideOn === 'sessions' ? null : 'sessions') },
+      icon('list'), lbl('Sessions'), h('span', { class: 'wcount' }, String(state.cards.length))),
+      h('button', { class: `wtbtn${sideOn === 'settings' ? ' on' : ''}`, title: 'Settings: style, sounds, notifications…',
+        'aria-pressed': sideOn === 'settings' ? 'true' : 'false', 'aria-label': 'Settings', onclick: () => setSide(sideOn === 'settings' ? null : 'settings') },
+      icon('gear'), lbl('Settings')),
       h('button', { class: 'wtbtn primary', title: 'Back to the normal view (Esc)', onclick: () => api.world({ op: 'close' }) },
         icon('fullscreenExit'), 'Back', kbd('Esc')),
     ];
@@ -169,25 +371,44 @@
     if (!state) return;
     if (drag) { missed = true; return; }
     const ui = state.ui;
-    if (!cam) cam = R.clampCam(ui.world && ui.world.cam);
-    const names = !(ui.world && ui.world.names === false);
+    const w = ui.world || { envs: [], ids: ['main'], rooms: {}, min: [] };
+    if (w.env !== envId) { // another environment: its own camera and places
+      envId = w.env;
+      cam = R.clampCam(w.cam);
+      localRects.clear();
+      adding = false;
+      askDel = null;
+    }
+    const names = w.names !== false;
+    const every = allRooms(ui);
+    caughtNew(w, every);
+    const allIds = new Set(every.map((r) => r.id)); // where a session is: its board, whether or not it is here
     const list = rooms(ui);
     const ids = new Set(list.map((r) => r.id));
-    for (const r of list) if (!zOrder.includes(r.id)) zOrder.push(r.id);
-    for (let i = zOrder.length - 1; i >= 0; i--) if (!ids.has(zOrder[i])) zOrder.splice(i, 1);
+    const minSet = new Set(w.min || []);
+    for (const r of every) if (!zOrder.includes(r.id)) zOrder.push(r.id);
+    for (let i = zOrder.length - 1; i >= 0; i--) if (!allIds.has(zOrder[i])) zOrder.splice(i, 1);
     for (const [id, rect] of localRects) {
-      const saved = ui.world && ui.world.rooms[id];
+      const saved = w.rooms && w.rooms[id];
       if (!ids.has(id) || (saved && ['x', 'y', 'w', 'h'].every((k) => Math.abs(saved[k] - rect[k]) < 1e-4))) localRects.delete(id);
     }
     const all = pets();
-    if (open && !all.some((c) => c.key === open)) open = null;
+    const seen = (c) => { const r = roomOf(c, allIds); return ids.has(r) && !minSet.has(r); }; // its pet is out on a floor here
+    if (open && !all.some((c) => c.key === open && seen(c))) open = null;
     const live = new Set(all.map((c) => c.key));
-    for (const k of [...life.keys()]) if (!live.has(k)) { life.delete(k); deskOf.delete(k); }
+    for (const k of [...life.keys()]) if (!live.has(k)) { life.delete(k); deskOf.delete(k); } // the others keep their spot
     const box = map.getBoundingClientRect();
-    bar.replaceChildren(...tools(names));
+    const typing = renaming && document.activeElement instanceof HTMLInputElement && bar.contains(document.activeElement);
+    if (!typing) bar.replaceChildren(...tools(names, w, all, allIds, every).filter(Boolean)); // replaceChildren would show false as text
     const focusKey = document.activeElement && document.activeElement.closest && document.activeElement.closest('.wpet') ? document.activeElement.dataset.k : null;
-    plane.replaceChildren(...list.map((r) => roomEl(r, all.filter((c) => roomOf(c, ids) === r.id), names, box)));
-    map.replaceChildren(plane, ...[popEl(all)].filter(Boolean));
+    floors.clear(); // only the floors shown here: pets elsewhere wait
+    plane.replaceChildren(...list.map((r) => roomEl(r, all.filter((c) => roomOf(c, allIds) === r.id), names, box, minSet.has(r.id), !!(w.envs || []).find((e) => e.id === w.env && e.all))));
+    map.replaceChildren(plane, ...[popEl(all), emptyEl(w, every, all, allIds)].filter(Boolean));
+    if (roomRenaming && roomRenaming.focus) {
+      const el = plane.querySelector('input.redit');
+      if (el) { roomRenaming.focus = false; el.focus(); el.select(); }
+    }
+    renderSide();
     if (focusKey) { const el = map.querySelector(`.wpet[data-k="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
     elOf.clear();
     deskEls.clear();
@@ -276,7 +497,7 @@
       if (t.at < openedAt - 8000) { seenTalks.add(t.id); continue; } // before you came in
       const p = life.get(t.from);
       const q = life.get(t.to);
-      if (!q) { if (now - t.at > 20000) seenTalks.add(t.id); continue; } // a session just started: wait for its pet
+      if (!q || !floors.has(q.room)) { if (now - t.at > 20000) seenTalks.add(t.id); continue; } // a session just started (or not shown here): wait for its pet
       seenTalks.add(t.id);
       const f = p && floors.get(p.room);
       if (!f || p.talk || (drag && drag.key === t.from)) continue; // one talk at a time
@@ -351,7 +572,7 @@
     clearTimeout(glideT);
     if (glide && !still()) glideT = setTimeout(() => { plane.classList.remove('glide'); placePop(); }, 280); // the card follows after
     else placePop();
-    if (save) { clearTimeout(camSave); camSave = setTimeout(() => api.world({ op: 'cam', cam }), 500); }
+    if (save) { clearTimeout(camSave); const env = envId; camSave = setTimeout(() => api.world({ op: 'cam', env, cam }), 500); }
   }
   // Zoom to z around a point of the map (fractions; its middle when not given).
   function zoomTo(z, sx, sy) {
@@ -382,8 +603,14 @@
   }, { passive: false });
   map.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
   function zoomKey(e) {
-    if (e.altKey || e.metaKey || drag || !cam) return;
+    if (e.altKey || e.metaKey || drag || !cam || e.target instanceof HTMLInputElement) return;
     const k = e.key;
+    if (e.ctrlKey && /^[1-9]$/.test(k)) { // an environment by its place in the tabs
+      const env = ((state.ui.world && state.ui.world.envs) || [])[Number(k) - 1];
+      if (env && env.id !== envId) api.world({ op: 'env', env: env.id });
+      e.preventDefault();
+      return;
+    }
     if (k === '+' || k === '=') zoomBy(1.25);
     else if (k === '-' || k === '_') zoomBy(1 / 1.25);
     else if (k === '0') zoomTo(1);
@@ -396,7 +623,7 @@
   function popEl(all) {
     const c = open && all.find((x) => x.key === open);
     if (!c) return null;
-    return h('div', { class: 'wpop', role: 'dialog', 'aria-label': c.name }, card(c, 0));
+    return h('div', { class: 'wpop', role: 'dialog', 'aria-label': c.name }, withPetMenu(card(c, 0), c, 0, 'deck'));
   }
   function placePop() {
     const pop = map.querySelector('.wpop');
@@ -517,13 +744,17 @@
       const over = !cancel && roomAt(e.clientX, e.clientY);
       const c = pets().find((x) => x.key === d.key);
       if (over && c) {
-        const floor = over.querySelector('.rfloor').getBoundingClientRect(); // on the screen (zoomed)
         const to = over.dataset.room;
         const from = life.get(d.key);
-        const fl = floors.get(to); // on the canvas
-        const s = aside(to, d.key, { room: to,
-          x: clamp((e.clientX + d.dx - floor.left) / floor.width, 0.05, 0.95),
-          y: clamp((e.clientY + d.dy - floor.top) / floor.height, 0.22, 0.97) }, fl ? { width: fl.w, height: fl.h } : floor);
+        const floorEl = over.querySelector('.rfloor');
+        let s = { room: to, x: 0.5, y: 0.6 }; // a minimised room: it waits in the middle until you open the room
+        if (floorEl) {
+          const floor = floorEl.getBoundingClientRect(); // on the screen (zoomed)
+          const fl = floors.get(to); // on the canvas
+          s = aside(to, d.key, { room: to,
+            x: clamp((e.clientX + d.dx - floor.left) / floor.width, 0.05, 0.95),
+            y: clamp((e.clientY + d.dy - floor.top) / floor.height, 0.22, 0.97) }, fl ? { width: fl.w, height: fl.h } : floor);
+        }
         // put down: it looks around a moment before it gets back to what it was doing
         life.set(d.key, { ...(from || { facing: 1 }), ...s, tx: s.x, ty: s.y, speed: 0, mode: 'rest', until: Date.now() + 1500, ps: from ? from.ps : undefined });
         if (!from || from.room !== to) api.board({ op: 'move', id: to === 'main' ? null : to, keep: true, items: { keys: [d.key], name: c.name } });
@@ -537,7 +768,7 @@
       d.el.classList.remove('moving', 'sizing');
       if (!cancel && d.rect) {
         localRects.set(d.id, d.rect);
-        api.world({ op: 'room', id: d.id, rect: d.rect });
+        api.world({ op: 'room', env: envId, room: d.id, rect: d.rect });
       }
     }
     missed = false;
@@ -548,9 +779,9 @@
     swallow = false;
     if (drag || !state || !cam) return;
     const t = e.target;
-    if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu')) return;
+    if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu, .wempty')) return;
     if (e.button === 1) { press = { kind: 'pan', x: e.clientX, y: e.clientY, pid: e.pointerId }; return; } // middle button: look around
-    if (e.button !== 0 || t.closest('.dinfo, .patme')) return;
+    if (e.button !== 0 || t.closest('.dinfo, .patme, .rbtn, input')) return;
     const pe = t.closest('.wpet[data-k]');
     const room = t.closest('.room[data-room]');
     if (pe) press = { kind: 'pet', key: pe.dataset.k };
@@ -576,10 +807,13 @@
     if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); return; }
     // a click on the bare floor or the map closes the card
     if (open && !e.target.closest('.wpop, .wpet, .ctxmenu')) { open = null; window.renderWorld(); }
+    if (adding && !e.target.closest('.wadd')) { adding = false; window.renderWorld(); }
   }, true);
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') { zoomKey(e); return; }
     if (drag) { land(e, true); return; }
+    if (adding || askDel) { adding = false; askDel = null; window.renderWorld(); return; }
+    if (sideOn) { setSide(null); return; }
     if (document.querySelector('.ctxmenu')) { closeMenu(); return; }
     if (open) { open = null; window.renderWorld(); return; }
     api.world({ op: 'close' });

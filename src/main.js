@@ -259,7 +259,7 @@ function pushState() {
         const ids = ['main', ...cfg.boards.map((b) => b.id)];
         worldWin.webContents.send('state', { ...snap, ui: { ...base, ...viewUi('main'), view: 'world', boardView: null, board: null,
           theme: cfg.theme, mode: Themes.resolveMode(cfg.theme, nativeTheme.shouldUseDarkColors),
-          world: { names: cfg.world.names, rooms: World.place(cfg.world, ids), cam: cfg.world.cam } }, hooks });
+          world: World.view(cfg.world, ids) }, hooks });
       }
       if (CAPTURE_FILE) scheduleCapture();
     }
@@ -278,7 +278,7 @@ function viewUi(kind, id = null) {
     board: viewing ? { id: viewing.id, name: viewing.name, inside: viewing.inside, ownTheme: !!viewing.theme, stuck: !!viewing.stuck,
       icon: viewing.icon, dock: viewing.dock, fresh: viewing.fresh } : null,
     boards: cfg.boards.map((b) => ({ id: b.id, name: b.name, icon: b.icon, inside: b.inside, dock: b.dock,
-      visible: b.inside ? cfg.view === b.id : b.visible && !cfg.panelsHidden, theme: themeFor(b) })),
+      visible: b.inside ? cfg.view === b.id : b.visible && !cfg.panelsHidden, theme: themeFor(b), ownTheme: !!b.theme })),
     theme, mode: Themes.resolveMode(theme, nativeTheme.shouldUseDarkColors),
     canUndoTheme: !viewing && cfg.themeUndo.length > 0, recentThemes: viewing ? [] : cfg.recentThemes,
   };
@@ -828,7 +828,7 @@ ipcMain.on('ui:set', (e, patch) => {
   if (typeof patch?.startup === 'boolean') { Release.setStartup(app, cfg, patch.startup); rebuildTrayMenu(); }
   if (patch && 'drawer' in patch && (patch.drawer === null || DRAWERS.includes(patch.drawer))) cfg.drawer = patch.drawer;
   if (Grouping.MODES.includes(patch?.groupBy)) cfg.groupBy = patch.groupBy;
-  if (patch?.theme && typeof patch.theme === 'object') setTheme(patch.theme, { board: pane.kind === 'board' ? pane.id : cfg.view });
+  if (patch?.theme && typeof patch.theme === 'object') setTheme(patch.theme, { board: pane.kind === 'board' ? pane.id : pane.kind === 'world' ? null : cfg.view });
   saveConfig();
   pushState();
   fitWindow(); // rail side / drawer change the window around the deck
@@ -1059,14 +1059,13 @@ ipcMain.on('ui:world', (_e, op) => {
   if (!op || typeof op !== 'object') return;
   if (op.op === 'open') openWorld();
   else if (op.op === 'close') closeWorld();
-  else if (op.op === 'names') { cfg.world.names = op.on !== false; saveConfig(); pushState(); }
-  else if (op.op === 'tidy') { cfg.world.rooms = {}; cfg.world.cam = { ...World.CAM }; saveConfig(); pushState(); } // every room back on the grid
-  else if (op.op === 'cam') { cfg.world.cam = World.clampCam(op.cam); saveConfig(); } // where you look (the page has it already)
-  else if (op.op === 'room' && (op.id === 'main' || boardById(op.id)) && op.rect && typeof op.rect === 'object') {
-    // the first room you arrange pins every room where it is (else the others would find new spots around it)
-    cfg.world.rooms = { ...World.place(cfg.world, ['main', ...cfg.boards.map((b) => b.id)]), [op.id]: World.clampRoom(op.rect) };
+  else { // names, environments (tabs), a room's place or minimised, the camera: rooms.js apply
+    const next = World.apply(cfg.world, op, ['main', ...cfg.boards.map((b) => b.id)]);
+    if (!next) return;
+    cfg.world = next;
     saveConfig();
-    pushState();
+    if (op.op !== 'cam') pushState(); // the page has its camera already
+    if (op.op !== 'cam') log('world', { op: op.op });
   }
 });
 
@@ -1097,6 +1096,7 @@ function paneOf(e) {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return { kind: 'none' };
   if (w === win) return { kind: 'main' };
+  if (w === worldWin) return { kind: 'world' };
   for (const bw of boardWins.values()) if (bw.win === w) return { kind: 'board', bw, id: bw.id };
   return { kind: 'none' };
 }

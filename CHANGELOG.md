@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.2
+
+- Pet world environments: tabs in its toolbar. "All rooms" (first, always every room) and your own, which start
+  empty: pick their rooms on the empty card or with "Add room"; a room's x takes it out of that one only. A room is
+  the same board in each; its place, size, being minimised and the camera are each environment's own
+  (`renderer/rooms.js`: `cfg.world = { names, env, envs: [{ id, name, all, ids, rooms, min, cam }] }`, a world saved
+  before moves into All rooms; `view` and `apply` handle every `ui:world` op but open / close, each naming its
+  environment). Ctrl+1..9 switches, double-click or the pencil renames, x deletes (asks; rooms stay). Another tab
+  shows how many need you there. Up to 12.
+- Minimise a room (its button or double-click its name): a name bar with its pets small (click one: its chat; drop a
+  pet on it to move it there).
+- The normal view's options in the pet world: Sessions and Settings in a card at its side (search, groups, pin,
+  mute, pet and colour; every setting; a style picked there is Main's, `paneOf` knows the world window); a room's
+  menu (right-click or its ⋯): rename in its bar, minimise, style tiles, light / dark, same style as Main, icon, and
+  Windows' board menu; "New room" makes a board, named in its bar and added to the environment you are in; a pet's
+  "Pet and colour" opens under its card. Toolbar labels fold away on narrower screens.
+- Fix: "Pet and colour" from a session's right-click menu closed at once (the same click reached the listener that
+  closes pet menus); it opens after the click now.
+
 ## 0.7.1
 
 - Pet world talk: a session that messages another (`SendMessage`, `send_message`) or starts one (`start_session`,
