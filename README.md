@@ -21,8 +21,9 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   pet docks too, and join side by side or stack when you drop them next to each other.
 - **Pet world**: a fullscreen mode (the four-corner button in the sidebar) where every board is a room and your
   sessions are pets at their desks: they type while working, pace while thinking, step up and jump when they need
-  you, and their subagents trail along. Drag pets between rooms to move sessions; rearrange and resize rooms; Esc
-  takes you back.
+  you, and their subagents trail along. When one session messages another, its pet walks over to chat (or sends a
+  letter to another room). Drag pets between rooms to move sessions; place rooms anywhere, pan and zoom; each room
+  wears its board's style. Esc takes you back.
 - **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
   so you can see what you still have to look at.
 - **Right-click a session** to open, pin, hide, mute or move it. The sidebar's eye hides every panel but itself.

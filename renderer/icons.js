@@ -42,6 +42,8 @@
     pencil: '<svg viewBox="0 0 16 16"><path d="M10.5 3.5l2 2L6 12l-2.5.5L4 10z" /></svg>',
     home: '<svg viewBox="0 0 16 16"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h8V6.5" /></svg>',
     plus: '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" /></svg>',
+    minus: '<svg viewBox="0 0 16 16"><path d="M3.5 8h9" /></svg>',
+    fit: '<svg viewBox="0 0 16 16"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" /><rect x="5" y="5" width="6" height="6" rx="1" /></svg>',
     dockin: '<svg viewBox="0 0 16 16"><path d="M7 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9M13.5 2.5 8.5 7.5M8.5 3.8v3.7h3.7" /></svg>',
     back: '<svg viewBox="0 0 16 16"><path d="M9.5 4 5.5 8l4 4" /></svg>',
     popout: '<svg viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 8 8M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" /></svg>',

@@ -23,7 +23,7 @@ const { readContext } = require('./context');
 const Release = require('./release');
 const Boards = require('./boards');
 const HookPolicy = require('./hookPolicy');
-const World = require('./world');
+const World = require('../renderer/rooms');
 const Review = require('./review');
 const INSTALLED = Release.isInstalled(app);
 // A copy run from source is the dev copy. It runs next to the installed (prod) one: own settings folder (so its
@@ -221,6 +221,7 @@ function pushState() {
     pushTimer = null;
     if (!store) return;
     const snap = store.snapshot();
+    if (Array.isArray(FAKE)) snap.talks = fakeTalks.filter((t) => Date.now() - t.at < 45e3); // dev copy tests
     if (Array.isArray(FAKE)) snap.cards = FAKE.map((c) => ({ ...c, since: c.at || Date.now() - (c.ago || 60) * 1e3, lastActivityAt: c.at || Date.now() - (c.ago || 60) * 1e3 }));
     if (Review.mark(snap.cards, cfg.review, cfg.petted)) saveConfig(); // done stays done until you pet it
     snap.cards = Boards.place(Grouping.applyOrder(Grouping.decorate(snap.cards, cfg), cfg.order), cfg);
@@ -258,7 +259,7 @@ function pushState() {
         const ids = ['main', ...cfg.boards.map((b) => b.id)];
         worldWin.webContents.send('state', { ...snap, ui: { ...base, ...viewUi('main'), view: 'world', boardView: null, board: null,
           theme: cfg.theme, mode: Themes.resolveMode(cfg.theme, nativeTheme.shouldUseDarkColors),
-          world: { names: cfg.world.names, rooms: World.place(cfg.world, ids) } }, hooks });
+          world: { names: cfg.world.names, rooms: World.place(cfg.world, ids), cam: cfg.world.cam } }, hooks });
       }
       if (CAPTURE_FILE) scheduleCapture();
     }
@@ -944,6 +945,10 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
   const bw = op && boardWins.get(op.id);
   if (op && op.op === 'moveBoard' && bw && !bw.win.isDestroyed()) { bw.win.setPosition(Math.round(op.x), Math.round(op.y)); boardMoved(bw); }
   if (op && op.op === 'moveMain' && win) { applyDeck({ ...deckNow(), x: Math.round(op.x), y: Math.round(op.y) }); const [x, y] = win.getPosition(); cfg.pos = { x: x + off.x, y: y + off.y }; }
+  if (op && op.op === 'fakeTalk' && typeof op.from === 'string' && typeof op.to === 'string') { // one session messages another
+    fakeTalks.push({ id: fakeTalks.length + 1, from: op.from, to: op.to, kind: op.kind === 'start' ? 'start' : 'message', at: Date.now() });
+    pushState();
+  }
   const fc = op && op.op === 'fakeState' && FAKE.find((x) => x.key === op.key);
   if (fc && ['working', 'waiting', 'done', 'error', 'idle'].includes(op.state)) {
     fc.state = op.state;
@@ -1010,6 +1015,7 @@ function noteLastCrash() {
 // open, Main and the board windows are hidden; leaving brings back what was showing. A pet moved to another room
 // moves its session to that board, so the normal view shows the same change.
 let worldWin = null;
+const fakeTalks = []; // dev copy tests: talks made up by test:op fakeTalk
 let worldHadMain = false;
 function openWorld() {
   if (worldWin && !worldWin.isDestroyed()) { worldWin.focus(); return; }
@@ -1054,7 +1060,8 @@ ipcMain.on('ui:world', (_e, op) => {
   if (op.op === 'open') openWorld();
   else if (op.op === 'close') closeWorld();
   else if (op.op === 'names') { cfg.world.names = op.on !== false; saveConfig(); pushState(); }
-  else if (op.op === 'tidy') { cfg.world.rooms = {}; saveConfig(); pushState(); } // every room back on the grid
+  else if (op.op === 'tidy') { cfg.world.rooms = {}; cfg.world.cam = { ...World.CAM }; saveConfig(); pushState(); } // every room back on the grid
+  else if (op.op === 'cam') { cfg.world.cam = World.clampCam(op.cam); saveConfig(); } // where you look (the page has it already)
   else if (op.op === 'room' && (op.id === 'main' || boardById(op.id)) && op.rect && typeof op.rect === 'object') {
     // the first room you arrange pins every room where it is (else the others would find new spots around it)
     cfg.world.rooms = { ...World.place(cfg.world, ['main', ...cfg.boards.map((b) => b.id)]), [op.id]: World.clampRoom(op.rect) };

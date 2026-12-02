@@ -1076,9 +1076,7 @@ html.carrying .rdel { display: none; }
 /* ---------- pet world (?view=world): a room per board, full screen ---------- */
 html.v-world #shell, html.v-world .rz { display: none; }
 html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--bg); }
-.world { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --room: var(--accent); }
-.world::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background-image: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 1.6px); background-size: 24px 24px; }
+.world { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --room: var(--accent); --gz: 1; }
 .wtools { position: relative; z-index: 2; flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 18px;
   background: var(--card); box-shadow: 0 1px 0 var(--line), var(--float); }
 .wtitle { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; }
@@ -1092,7 +1090,18 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
 .wtbtn.primary:hover { filter: brightness(1.08); }
 .wtbtn .ic, .wtbtn .ic svg { width: 15px; height: 15px; }
 .wtbtn .kbd { margin-left: 2px; opacity: 0.75; }
-.wmap { position: relative; flex: 1; min-height: 0; }
+/* the canvas: the map is the window onto it; the plane carries the rooms, moved and scaled by the camera (world.js) */
+.wmap { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none;
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 9%, transparent) max(0.7px, calc(1px * var(--gz))), transparent max(1.1px, calc(1.6px * var(--gz))));
+  background-size: calc(24px * var(--gz)) calc(24px * var(--gz)); background-position: var(--gx, 0) var(--gy, 0); }
+html.panning, html.panning * { cursor: grabbing !important; }
+.wplane { position: absolute; inset: 0; transform-origin: 0 0; }
+.wplane.glide { transition: transform 0.26s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.wzoom { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 12px; background: var(--card-hi); }
+.wzoom .wtbtn { height: 28px; background: none; }
+.wzoom .wtbtn:hover { background: var(--hover); }
+.wtbtn.sq { width: 28px; padding: 0; justify-content: center; }
+.wtbtn.zpct { min-width: 54px; padding: 0 6px; justify-content: center; font-variant-numeric: tabular-nums; }
 
 .room { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   border-radius: calc(var(--radius-panel) + 6px); background: color-mix(in srgb, var(--card) 90%, var(--room));
@@ -1105,13 +1114,26 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
 .room.moving .rhead { cursor: grabbing; }
 .rhead .bsq.home { background: color-mix(in srgb, var(--room) 22%, var(--card-hi)); color: var(--room); text-shadow: none; }
 .rhead .bsq.home .ic, .rhead .bsq.home .ic svg { width: 13px; height: 13px; }
-.rname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-title); font-weight: var(--title-weight); font-size: calc(13.5px * var(--title-scale)); }
+.rname::before { content: var(--prefix); color: var(--room); }
 .rcount { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums; color: var(--muted); background: var(--hover); }
 .rwait { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
   background: var(--warn); color: var(--accent-ink); }
 .rfloor { position: relative; flex: 1; min-height: 0; border-radius: 0 0 inherit inherit;
   background-image: repeating-linear-gradient(90deg, transparent 0 46px, color-mix(in srgb, var(--room) 7%, transparent) 46px 47px); }
+/* its look's pattern on the floor, as on its board */
+.rfloor::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: 0.7;
+  background: var(--pattern-ink); -webkit-mask: var(--pattern-mask) 0 0 / var(--pattern-size); mask: var(--pattern-mask) 0 0 / var(--pattern-size); }
+/* a room in its board's style: theme.css works these out on :root, so a room with its own palette works them out again */
+.room[data-palette] { --room: var(--accent); color: var(--text); font-family: var(--font-body);
+  --state-idle: var(--muted); --state-thinking: var(--g5); --state-working: var(--accent); --state-waiting: var(--warn);
+  --state-done: var(--ok); --state-error: var(--err); --state-asleep: color-mix(in srgb, var(--muted) 60%, var(--bg));
+  --hover: color-mix(in srgb, var(--text) 7%, transparent); --hover-2: color-mix(in srgb, var(--text) 13%, transparent);
+  --track: color-mix(in srgb, var(--text) 9%, transparent); --text-2: color-mix(in srgb, var(--text) 78%, var(--muted));
+  --sunken: color-mix(in srgb, var(--text) 7%, transparent); }
+.room[data-mode="dark"] { --float: 0 10px 18px -10px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(0, 0, 0, 0.2); }
 .rempty { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; text-align: center; color: var(--muted); font-size: 12px; }
 .rgrow { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; cursor: nwse-resize; opacity: 0.45; border-radius: 0 0 10px 0;
   background: linear-gradient(135deg, transparent 0 52%, var(--muted) 52% 60%, transparent 60% 72%, var(--muted) 72% 80%, transparent 80%); }
@@ -1133,7 +1155,8 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
 .wpet.canjump { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2.5v16.2l4.1-3.9 2.6 6 2.8-1.2-2.6-5.9h5.8z' fill='%23fff' stroke='%23262630' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cg transform='translate(13 12.5)'%3E%3Cpath d='M2 1h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7.5l-3.2 2.8v-2.8H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z' fill='%235b8def' stroke='%23262630' stroke-width='1.2' stroke-linejoin='round'/%3E%3Ccircle cx='4' cy='5.8' r='1' fill='%23fff'/%3E%3Ccircle cx='7' cy='5.8' r='1' fill='%23fff'/%3E%3Ccircle cx='10' cy='5.8' r='1' fill='%23fff'/%3E%3C/g%3E%3C/svg%3E") 3 2, pointer; }
 .wpet:not(.canjump) { cursor: pointer; }
 .wpet.ghosting { opacity: 0.25; }
-.wpet.flying { position: fixed; z-index: 1000; pointer-events: none; background: none; transform: translate(-50%, -100%) scale(1.1);
+.wpet.flying { position: fixed; z-index: 1000; pointer-events: none; background: none; transform-origin: 0 0;
+  transform: scale(calc(1.1 * var(--fz, 1))) translate(-50%, -100%);
   filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)); }
 .wpop { position: absolute; z-index: 900; width: 340px; max-width: calc(100% - 12px); padding: 6px; border-radius: calc(var(--radius-panel) + 4px);
   background: var(--bg); box-shadow: var(--float), 0 0 0 1px var(--line); }
@@ -1187,3 +1210,21 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
 .pet[data-petting] .eyes-happy { display: inline !important; }
 .pet[data-petting] .p-blush { opacity: 0.95; }
 @media (prefers-reduced-motion: reduce) { .patme { animation: none; } }
+
+/* pet world talk: a speech bubble (never the words), the other answers; a letter flies to another room */
+.wsay { position: absolute; left: 74%; bottom: 66%; z-index: 3; display: flex; gap: 3px; align-items: center; padding: 5px 7px;
+  border-radius: 10px 10px 10px 3px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); pointer-events: none;
+  animation: saypop 0.2s ease-out; transform-origin: 0 100%; }
+.wpet.left .wsay { left: auto; right: 74%; border-radius: 10px 10px 3px 10px; transform-origin: 100% 100%; }
+.wsay i { width: 5px; height: 5px; border-radius: 50%; background: #3a3a46; animation: saydot 0.9s ease-in-out infinite; }
+.wsay i:nth-child(2) { animation-delay: 0.15s; }
+.wsay i:nth-child(3) { animation-delay: 0.3s; }
+.wsay.reply { background: var(--accent); }
+.wsay.reply i { background: var(--accent-ink); }
+@keyframes saydot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes saypop { from { transform: scale(0.4); opacity: 0; } }
+.wmail { position: fixed; z-index: 2000; width: 28px; pointer-events: none; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.35)); }
+.mail-svg { display: block; width: 100%; overflow: visible; }
+.m-env { fill: #fff8ec; stroke: #262630; stroke-width: 1.1; }
+.m-flap { fill: none; stroke: #262630; stroke-width: 1.1; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { .wsay, .wsay i { animation: none; } .wplane.glide { transition: none; } }

@@ -1,6 +1,8 @@
 // Pet world life: where each pet goes, by what its session does (world.js moves them, one frame at a time).
 // Working: to its desk, and types. Thinking: paces in front of its desk. Waiting: steps toward you and jumps.
 // Done: celebrates, then wanders. Idle: wanders and rests. Asleep, out of usage or stopped with an error: stays.
+// Talk: a pet that messages another walks up to it (or to its room's door, for another room), they chat a moment,
+// then it goes back to what it was doing.
 // Pure functions: positions are fractions of a room's floor (x, y = where the pet's feet are); px sizes only keep
 // distances and speeds real. A pet is { room, x, y, tx, ty, speed, mode: 'rest' | 'walk' | 'desk', until,
 // facing: 1 | -1, ps (its last pet state), side }. Shared with the tests, like pets.js.
@@ -10,6 +12,7 @@
   const DESK_W = 112; // px between desks
   const DESK_ROW = 108; // px between desk rows
   const DESK_TOP = 100; // px from the floor's top to the first row (room for a name above the pet)
+  const TALK_MS = 2600; // how long they chat
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   // Desks in rows along the back wall, one per pet in the room (in a fixed order, so nobody swaps desks).
@@ -56,6 +59,13 @@
 
   // Got where it was going: what it does there.
   function arrive(p, now, rnd = Math.random) {
+    if (p.talk && p.talk.phase === 'go') { // got to the one it talks to: they chat
+      stay(p, now, TALK_MS);
+      p.talk.phase = 'chat';
+      p.talk.until = now + TALK_MS;
+      if (p.talk.face) p.facing = p.talk.face;
+      return;
+    }
     if (p.ps === 'working') { p.mode = 'desk'; return; }
     if (p.ps === 'waiting' || p.ps === 'error' || p.ps === 'asleep') { stay(p, now, Infinity); return; }
     if (p.ps === 'thinking') { stay(p, now, between(rnd, 400, 1300)); return; }
@@ -78,6 +88,11 @@
   // Each tick (and when its session changes): what the pet does next. Returns 'celebrate' when it just finished.
   // ctx: { desk: {x, y}, lounge, w, h, others: [{x, y}] }.
   function think(p, ps, now, ctx, rnd = Math.random) {
+    if (p.talk) { // a talk comes first; what changed meanwhile is caught up on after it
+      if (now < p.talk.until) return null;
+      p.talk = null;
+      if (p.mode !== 'walk') stay(p, now, 0);
+    }
     const first = p.ps === undefined;
     const changed = p.ps !== ps;
     p.ps = ps;
@@ -115,6 +130,25 @@
     }
   }
 
+  // A talk: walk to spot, face that way when there (1 right, -1 left). to: the other pet's key.
+  function startTalk(p, spot, now, face, to) {
+    p.talk = { phase: 'go', until: now + 20000, face, to };
+    go(p, spot.x, spot.y, WALK);
+  }
+  // In front of the other pet (its desk is there), a little to this one's side: their names and bubbles stay apart.
+  function talkSpot(p, q, w, h) {
+    const side = p.x <= q.x ? -1 : 1;
+    let x = q.x + (side * 44) / w;
+    if (x < 0.04 || x > 0.96) x = q.x - (side * 44) / w;
+    const y = q.y + 82 / h <= 0.97 ? q.y + 82 / h : q.y - 82 / h; // behind it when it stands at the front wall
+    return { x: clamp(x, 0.04, 0.96), y: clamp(y, 0.03, 0.97) };
+  }
+  // The door toward another room: the edge of the floor facing it (dx, dy: where that room is, in px).
+  function doorSpot(p, dx, dy) {
+    if (Math.abs(dx) >= Math.abs(dy)) return { x: dx < 0 ? 0.05 : 0.95, y: clamp(p.y, 0.3, 0.95) };
+    return { x: clamp(p.x, 0.08, 0.92), y: dy < 0 ? 0.06 : 0.96 };
+  }
+
   // A desk, seen from the front: the pet sits behind it, its laptop's lid toward you. Constant markup only.
   const DESK_SVG = '<svg viewBox="0 0 64 40" class="desk-svg" aria-hidden="true">' +
     '<rect class="d-lid" x="20" y="4" width="24" height="16" rx="2"/><circle class="d-logo" cx="32" cy="12" r="2.4"/>' +
@@ -122,7 +156,11 @@
     '<rect class="d-top" x="2" y="21" width="60" height="5" rx="2"/>' +
     '<rect class="d-front" x="6" y="26" width="52" height="12" rx="1.5"/></svg>';
 
-  const api = { WALK, PACE, desks, lounge, step, arrive, think, wanderSpot, DESK_SVG };
+  // A letter flying to a pet in another room. Constant markup only.
+  const MAIL_SVG = '<svg viewBox="0 0 20 14" class="mail-svg" aria-hidden="true"><rect class="m-env" x="1" y="1" width="18" height="12" rx="2"/>' +
+    '<path class="m-flap" d="M1.8 2.2l8.2 6L18.2 2.2"/></svg>';
+
+  const api = { WALK, PACE, TALK_MS, desks, lounge, step, arrive, think, wanderSpot, startTalk, talkSpot, doorSpot, DESK_SVG, MAIL_SVG };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlockletLife = api;
 })(typeof window !== 'undefined' ? window : this);

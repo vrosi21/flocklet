@@ -71,6 +71,31 @@ test('done celebrates once (not when first seen), idle wanders after resting', (
   assert.ok(q.ty >= 0.45, 'in the lounge, in front of the desks');
 });
 
+test('talk: walks up beside the other pet, chats, then goes back to its desk', () => {
+  const p = pet({ ps: 'working', mode: 'desk', x: 0.3, y: 0.2 });
+  const q = { x: 0.7, y: 0.6 };
+  const s = L.talkSpot(p, q, 600, 500);
+  assert.ok(s.x < q.x && Math.abs((q.x - s.x) * 600 - 44) < 1e-6, 'a little to its own side');
+  assert.ok(Math.abs((s.y - q.y) * 500 - 82) < 1e-6, 'in front of it, so their names do not overlap');
+  L.startTalk(p, s, 0, 1, 'other');
+  assert.strictEqual(L.think(p, 'working', 100, ctx()), null);
+  assert.strictEqual(p.mode, 'walk', 'the desk does not pull it back mid-talk');
+  while (!L.step(p, 0.1, 600, 500));
+  L.arrive(p, 5000);
+  assert.strictEqual(p.talk.phase, 'chat');
+  assert.strictEqual(p.facing, 1, 'faces the other pet');
+  L.think(p, 'working', 5000 + L.TALK_MS - 1, ctx());
+  assert.strictEqual(p.mode, 'rest', 'still chatting');
+  L.think(p, 'working', 5000 + L.TALK_MS, ctx());
+  assert.strictEqual(p.talk, null);
+  assert.deepStrictEqual([p.mode, p.tx, p.ty], ['walk', 0.3, 0.2], 'back to its desk');
+});
+
+test('talk to another room: to the door that faces it', () => {
+  assert.deepStrictEqual(L.doorSpot(pet({ y: 0.5 }), 400, 50), { x: 0.95, y: 0.5 });
+  assert.deepStrictEqual(L.doorSpot(pet({ x: 0.5 }), 20, -300), { x: 0.5, y: 0.06 });
+});
+
 test('thinking paces left and right in front of its desk', () => {
   const p = pet({ ps: 'working', mode: 'desk', x: 0.3, y: 0.2 });
   L.think(p, 'thinking', 0, ctx(), () => 0.5);

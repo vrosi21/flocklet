@@ -10,6 +10,8 @@
 // answering in the panel, onRelease(requestId) fires so the held HTTP request can be closed.
 const { describeTool, describePermission, clip } = require('./describe');
 const { permissionSuggestions, questionsOf } = require('./decisions');
+const Talk = require('./talk');
+const TALK_KEEP_MS = 45e3; // a talk shows in the pet world if it happened this recently
 
 const FORGET_MS = 10 * 60e3;
 const LIMIT_RE = /rate.?limit|usage.?limit|limit (reached|resets)|out of (extra )?usage|quota|max_tokens_per|overloaded_limit/i;     // sessions gone from the registry are dropped after this
@@ -48,6 +50,13 @@ class SessionStore {
     this.now = now;
     this.onRelease = onRelease;
     this.listeners = new Set();
+    this.talks = []; // [{ id, sid, to: { id } | { name }, kind, at }]: who talked to whom (never what)
+    this.talkSeq = 0;
+  }
+
+  _talk(r, to, kind) {
+    this.talks.push({ id: ++this.talkSeq, sid: r.id, to, kind, at: this.now() });
+    if (this.talks.length > 30) this.talks.shift();
   }
 
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -263,6 +272,8 @@ class SessionStore {
         if (r.state !== 'working' && r.state !== 'waiting') { r.state = 'working'; r.turnStartedAt = at; r.onDeck = true; }
         const label = describeTool(tool, input);
         if (label) r.activity = label;
+        const to = Talk.sendTarget(tool, input); // messaging another session: only who it goes to
+        if (to) this._talk(r, to, 'message');
         r.lastPre = { toolUseId: ev.tool_use_id, tool, at };
         break;
       }
@@ -290,7 +301,11 @@ class SessionStore {
           if (w.tool === tool && !matchedByName) { matchedByName = true; return true; }
           return false;
         });
-        if (ev.hook_event_name === 'PostToolUse') this._applyPlanTool(r, ev);
+        if (ev.hook_event_name === 'PostToolUse') {
+          this._applyPlanTool(r, ev);
+          const made = Talk.startTarget(tool, textOf(ev.tool_response)); // it started another session
+          if (made) this._talk(r, made, 'start');
+        }
         break;
       }
 
@@ -415,7 +430,28 @@ class SessionStore {
       else if (c.state === 'working') counts.working += 1;
       else counts.done += 1;
     }
-    return { cards, counts, at: now };
+    return { cards, counts, at: now, talks: this.talksNow(now) };
+  }
+
+  // Recent talks, by card key (a target named by its title is looked up; one not known yet keeps its id).
+  talksNow(now = this.now()) {
+    this.talks = this.talks.filter((t) => now - t.at < TALK_KEEP_MS);
+    const keyOf = (r) => r.hostId || r.id;
+    const out = [];
+    for (const t of this.talks) {
+      const from = this.sessions.get(t.sid);
+      if (!from) continue;
+      let to = t.to.id || null;
+      if (t.to.id) {
+        const r = [...this.sessions.values()].find((x) => x.hostId === t.to.id || x.id === t.to.id);
+        if (r) to = keyOf(r);
+      } else {
+        const r = [...this.sessions.values()].find((x) => [x.desktopTitle, x.regName].some((n) => n && n.toLowerCase() === t.to.name));
+        to = r ? keyOf(r) : null;
+      }
+      if (to && to !== keyOf(from)) out.push({ id: t.id, from: keyOf(from), to, kind: t.kind, at: t.at });
+    }
+    return out;
   }
 }
 

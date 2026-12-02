@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.1
+
+- Pet world talk: a session that messages another (`SendMessage`, `send_message`) or starts one (`start_session`,
+  `hand_off_to_session`) shows it. `src/talk.js` (pure) reads only the target from the hook's tool input (or the new
+  session's `local_` id from the reply); the store keeps `{ id, sid, to, kind, at }` for 45 s, never the text, and
+  `talksNow` resolves it to a card key (snapshot `talks`). Same room: its pet walks up in front of the other, a
+  speech bubble (dots, never the words), the other turns and answers, then it walks back. Another room: to the door
+  facing it, and a letter flies over. Reduced motion: no walking, no letter.
+- Pet world canvas: rooms go anywhere (within 4 screens of the first, up to 3 screens big); drag the bare floor or
+  the map, or the middle button anywhere, to look around; the wheel zooms at the pointer (pinch too); the toolbar
+  has zoom out, 100 %, zoom in and Fit (every room in view); keys + - 0 F. The view is saved (`cfg.world.cam`) and comes back next
+  time; Tidy rooms also resets it. `src/world.js` moved to `renderer/rooms.js` (UMD, shared with the page:
+  `clampCam`, `zoomAt`, `fit`).
+- Each room wears its board's style: palette, light or dark, the look's title font and floor pattern
+  (`data-palette / data-look / data-mode` on the room; derived tokens worked out again there).
+- Dev copy tests: `test:op` `fakeTalk { from, to, kind }`.
+
 ## 0.7.0
 
 - Pet world: a fullscreen mode in its own window (`?view=world`, not on top, so a pet's chat opens in front of it),

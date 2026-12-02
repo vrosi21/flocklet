@@ -230,3 +230,21 @@ test('running out of usage makes a napping card, not an error; the next prompt w
   hook('StopFailure', { error: 'server_error' });
   assert.equal(card().limited, false);
 });
+
+test('talk: a session messaging another is kept as who -> whom (by key), never the text', () => {
+  const { store, hook, tick } = setup();
+  store.applyRegistry([
+    { sessionId: SID, hostSessionId: 'local_a', name: 'Sender', status: 'busy' },
+    { sessionId: 'cli-2', hostSessionId: 'local_b', name: 'Prismo secretary', status: 'idle' },
+  ]);
+  hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't1', tool_input: { to: 'local_b', message: 'TOP SECRET' } });
+  hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't2', tool_input: { to: 'prismo secretary', message: 'x' } });
+  hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't3', tool_input: { to: 'nobody here', message: 'x' } });
+  hook('PostToolUse', { tool_name: 'mcp__ccd_session__start_session', tool_use_id: 't4', tool_input: { prompt: 'do it' },
+    tool_response: [{ type: 'text', text: 'Started session local_new1 for you.' }] });
+  const s = store.snapshot();
+  assert.deepEqual(s.talks.map((t) => [t.from, t.to, t.kind]), [['local_a', 'local_b', 'message'], ['local_a', 'local_b', 'message'], ['local_a', 'local_new1', 'start']]);
+  assert.ok(!JSON.stringify(s.talks).includes('SECRET') && !JSON.stringify(store.talks).includes('SECRET'));
+  tick(60e3);
+  assert.deepEqual(store.snapshot().talks, [], 'old talks are gone');
+});
