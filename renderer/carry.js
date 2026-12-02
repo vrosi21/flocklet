@@ -10,6 +10,7 @@
 // emote, carryHold, afterRender, renderMissed, petFor, menuFor).
 (function () {
   if (VIEW === 'carry') { carryPage(); return; }
+  if (VIEW === 'world') return; // the pet world has its own drags (world.js)
   const START_PX = 6; // a press that moves less than this is a click
   const NEST_H = 46; // the landing spot in the panel, while you carry
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -530,7 +531,7 @@
     swallowClick = false;
     if (e.button !== 0 || drag || !state) return;
     const t = e.target;
-    if (!(t instanceof Element) || t.closest('input, textarea, select, .waitbox, .petpop, .actions, .dend, .dmore, .newgroup, .dinfo, .rdel')) return;
+    if (!(t instanceof Element) || t.closest('input, textarea, select, .waitbox, .petpop, .actions, .dend, .dmore, .newgroup, .dinfo, .rdel, .patme')) return;
     let p = null;
     const rb = t.closest('.rail [data-board]');
     if (rb) p = { where: 'rail', kind: 'board', key: rb.dataset.board };

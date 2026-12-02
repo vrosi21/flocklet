@@ -19,9 +19,11 @@ contextBridge.exposeInMainWorld('agentdeck', {
   fold: (key, folded) => ipcRenderer.send('ui:fold', String(key), folded === true),
   hide: () => ipcRenderer.send('ui:hide'),
   pin: (key, on) => ipcRenderer.send('ui:pin', key, on),
+  pet: (key) => ipcRenderer.send('ui:pet', key),
   group: (op) => ipcRenderer.send('ui:group', op),
   order: (op) => ipcRenderer.send('ui:order', op),
   board: (op) => ipcRenderer.send('ui:board', op),
+  world: (op) => ipcRenderer.send('ui:world', op),
   projectName: (key, name) => ipcRenderer.send('ui:projectName', String(key), String(name || '')),
   sessionMenu: (key, dock) => ipcRenderer.send('ui:sessionMenu', String(key), !!dock),
   test: (op) => ipcRenderer.send('test:op', op), // dev copy tests only; ignored otherwise

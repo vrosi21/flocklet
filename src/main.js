@@ -23,6 +23,8 @@ const { readContext } = require('./context');
 const Release = require('./release');
 const Boards = require('./boards');
 const HookPolicy = require('./hookPolicy');
+const World = require('./world');
+const Review = require('./review');
 const INSTALLED = Release.isInstalled(app);
 // A copy run from source is the dev copy. It runs next to the installed (prod) one: own settings folder (so its
 // own single-instance lock), own port, and hooks that watch but never answer permissions (prod keeps doing that).
@@ -102,6 +104,9 @@ function loadConfig() {
   if (!PanelSize.SIDES.includes(c.rail)) c.rail = 'left';
   if (!DRAWERS.includes(c.drawer)) c.drawer = null;
   c.boards = Boards.normalizeBoards(c.boards, Themes.normalizeTheme); // workspaces (src/boards.js)
+  c.world = World.normalize(c.world, c.boards.map((b) => b.id)); // the pet world's rooms and its name labels
+  c.review = Review.clean(c.review); // finished turns you have not petted yet (src/review.js)
+  c.petted = Review.clean(c.petted); // and the last one you petted, per session
   c.sessionBoard = Boards.normalizeSessionBoard(c.sessionBoard, c.boards);
   if (!c.boards.some((b) => b.id === c.view && b.inside)) c.view = null; // the board shown on Main's card (null: Main)
   c.hiddenByAll = Array.isArray(c.hiddenByAll) ? c.hiddenByAll.filter((id) => c.boards.some((b) => b.id === id)) : [];
@@ -200,6 +205,16 @@ function cleanup() {
 // ---------- state push ----------
 let pushTimer = null;
 let lastCards = []; // the sessions as last shown (with their boards)
+// You petted a done pet (its hand, or "Pet it" in its menu): you have looked at it; it rests until its next turn.
+ipcMain.on('ui:pet', (_e, key) => {
+  if (typeof key !== 'string' || !Review.KEY_RE.test(key)) return;
+  const c = (lastCards || []).find((x) => x.key === key);
+  Review.pet(key, cfg.review, cfg.petted, c && c.since);
+  saveConfig();
+  pushState();
+  log('pet', { reviewed: true });
+});
+
 function pushState() {
   if (pushTimer) return;
   pushTimer = setTimeout(() => {
@@ -207,6 +222,7 @@ function pushState() {
     if (!store) return;
     const snap = store.snapshot();
     if (Array.isArray(FAKE)) snap.cards = FAKE.map((c) => ({ ...c, since: c.at || Date.now() - (c.ago || 60) * 1e3, lastActivityAt: c.at || Date.now() - (c.ago || 60) * 1e3 }));
+    if (Review.mark(snap.cards, cfg.review, cfg.petted)) saveConfig(); // done stays done until you pet it
     snap.cards = Boards.place(Grouping.applyOrder(Grouping.decorate(snap.cards, cfg), cfg.order), cfg);
     lastCards = snap.cards;
     snap.counts = Grouping.count(snap.cards);
@@ -237,6 +253,12 @@ function pushState() {
         bw.win.webContents.send('state', { ...snap, ui: { ...base, ...viewUi('board', b.id), collapsed: false, dock: b.dock, railMin: false, miniList: false,
           joined: joined[b.id] || null,
           width: b.width, deckHeight: b.maxHeight, fixedHeight: b.maxHeight != null }, hooks });
+      }
+      if (worldWin && !worldWin.isDestroyed()) {
+        const ids = ['main', ...cfg.boards.map((b) => b.id)];
+        worldWin.webContents.send('state', { ...snap, ui: { ...base, ...viewUi('main'), view: 'world', boardView: null, board: null,
+          theme: cfg.theme, mode: Themes.resolveMode(cfg.theme, nativeTheme.shouldUseDarkColors),
+          world: { names: cfg.world.names, rooms: World.place(cfg.world, ids) } }, hooks });
       }
       if (CAPTURE_FILE) scheduleCapture();
     }
@@ -443,6 +465,7 @@ function createWindow() {
 // (e.g. when started from a background shell), so show, check, and show once more.
 function revealWindow() {
   if (!win || win.isDestroyed()) return;
+  if (worldWin) return; // the pet world covers the screen; Main comes back when you leave it
   win.showInactive();
   win.setAlwaysOnTop(true, 'screen-saver');
   setTimeout(() => {
@@ -453,6 +476,7 @@ function revealWindow() {
 
 function toggleWindow() {
   if (!win) return;
+  if (worldWin) { closeWorld(); return; } // in the pet world: back to the normal view
   if (win.isVisible()) win.hide(); else revealWindow();
 }
 
@@ -921,7 +945,13 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
   if (op && op.op === 'moveBoard' && bw && !bw.win.isDestroyed()) { bw.win.setPosition(Math.round(op.x), Math.round(op.y)); boardMoved(bw); }
   if (op && op.op === 'moveMain' && win) { applyDeck({ ...deckNow(), x: Math.round(op.x), y: Math.round(op.y) }); const [x, y] = win.getPosition(); cfg.pos = { x: x + off.x, y: y + off.y }; }
   const fc = op && op.op === 'fakeState' && FAKE.find((x) => x.key === op.key);
-  if (fc && ['working', 'waiting', 'done', 'error', 'idle'].includes(op.state)) { fc.state = op.state; fc.at = Date.now(); pushState(); }
+  if (fc && ['working', 'waiting', 'done', 'error', 'idle'].includes(op.state)) {
+    fc.state = op.state;
+    fc.at = Date.now();
+    if (Number.isInteger(op.subagents)) fc.subagents = op.subagents; // pet world: little ones trailing it
+    if (typeof op.activity === 'string') fc.activity = op.activity; // "Thinking…" makes a working pet think
+    pushState();
+  }
   if (op && op.op === 'size') { // a panel height / width you would set by dragging its edges
     if ('maxHeight' in op) cfg.maxHeight = op.maxHeight == null ? null : Number(op.maxHeight);
     if (op.width) cfg.width = Number(op.width);
@@ -942,6 +972,7 @@ ipcMain.on('ui:sessionMenu', (e, key, dock) => {
     { type: 'separator' },
     c.canJump && { label: 'Open in Claude', click: send('ui:jump', c.hostId) },
     dock === true && { label: 'Details', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `details:${c.key}`); } },
+    c.review && { label: 'Pet it: I have reviewed it', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `pet:${c.key}`); } },
     { label: c.pinned ? 'Unpin' : 'Pin: keep this card', click: send('ui:pin', c.key, !c.pinned) },
     c.group === 'active' && !c.pinned && { label: 'Hide this card', click: send('ui:hideCard', c.id) },
     { label: c.quiet ? 'Turn notifications on' : 'Mute notifications', click: send('ui:quiet', c.key, !c.quiet) },
@@ -973,6 +1004,64 @@ function noteLastCrash() {
     if (dumps.length && Date.now() - dumps[0].t < 7 * 864e5) log('crash dump', { file: dumps[0].f, at: new Date(dumps[0].t).toISOString(), count: dumps.length });
   } catch { /* none */ }
 }
+
+// ---------- the pet world: a fullscreen mode with a room per board ----------
+// Its own window over the whole screen (not on top of everything: a pet's chat opens in front of it). While it is
+// open, Main and the board windows are hidden; leaving brings back what was showing. A pet moved to another room
+// moves its session to that board, so the normal view shows the same change.
+let worldWin = null;
+let worldHadMain = false;
+function openWorld() {
+  if (worldWin && !worldWin.isDestroyed()) { worldWin.focus(); return; }
+  const d = screen.getDisplayMatching(win.getBounds());
+  const w = new BrowserWindow({
+    ...d.bounds, frame: false, show: false, title: 'Flocklet world', backgroundColor: '#18191d',
+    fullscreen: !BG, skipTaskbar: BG, resizable: false, maximizable: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: !BG,
+    },
+  });
+  hideForTests(w);
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (ev) => ev.preventDefault());
+  w.webContents.on('did-finish-load', () => { if (!w.isDestroyed()) w.webContents.setZoomFactor(Z()); pushState(); });
+  w.once('ready-to-show', () => { if (BG) w.showInactive(); else { w.show(); w.focus(); } });
+  w.on('closed', () => { if (worldWin === w) { worldWin = null; leftWorld(); } });
+  w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { view: 'world' } });
+  worldWin = w;
+  worldHadMain = mainShown();
+  if (worldHadMain) win.hide();
+  syncBoards(); // board windows hide with Main
+  log('world', { open: true });
+}
+function closeWorld() {
+  const w = worldWin;
+  if (!w) return;
+  worldWin = null;
+  if (!w.isDestroyed()) w.destroy();
+  leftWorld();
+}
+function leftWorld() {
+  if (worldHadMain && win && !win.isDestroyed()) revealWindow();
+  syncBoards();
+  pushState();
+  fitWindow();
+  log('world', { open: false });
+}
+ipcMain.on('ui:world', (_e, op) => {
+  if (!op || typeof op !== 'object') return;
+  if (op.op === 'open') openWorld();
+  else if (op.op === 'close') closeWorld();
+  else if (op.op === 'names') { cfg.world.names = op.on !== false; saveConfig(); pushState(); }
+  else if (op.op === 'tidy') { cfg.world.rooms = {}; saveConfig(); pushState(); } // every room back on the grid
+  else if (op.op === 'room' && (op.id === 'main' || boardById(op.id)) && op.rect && typeof op.rect === 'object') {
+    // the first room you arrange pins every room where it is (else the others would find new spots around it)
+    cfg.world.rooms = { ...World.place(cfg.world, ['main', ...cfg.boards.map((b) => b.id)]), [op.id]: World.clampRoom(op.rect) };
+    saveConfig();
+    pushState();
+  }
+});
 
 // ---------- windows beside Main: boards, Settings, the carried pet ----------
 // They share the overlay page (renderer/index.html): ?board=<id>, ?view=settings, ?view=carry.
@@ -1261,7 +1350,7 @@ function boardOp(op) {
     case 'showAll': Boards.showAll(cfg); break;
     default: return;
   }
-  if (before) dropEmptied(before);
+  if (before && !op.keep) dropEmptied(before); // (the pet world keeps its rooms: an empty one stays)
   saveConfig();
   syncBoards();
   pushState();

@@ -19,6 +19,12 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   In the sidebar, tabs switch the main card between Main and its boards (+ makes a new one), and toggles show or
   hide boards in their own windows. Drop a session on a tab or toggle to move it there. Boards get an icon, can be
   pet docks too, and join side by side or stack when you drop them next to each other.
+- **Pet world**: a fullscreen mode (the four-corner button in the sidebar) where every board is a room and your
+  sessions are pets at their desks: they type while working, pace while thinking, step up and jump when they need
+  you, and their subagents trail along. Drag pets between rooms to move sessions; rearrange and resize rooms; Esc
+  takes you back.
+- **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
+  so you can see what you still have to look at.
 - **Right-click a session** to open, pin, hide, mute or move it. The sidebar's eye hides every panel but itself.
 - **A one-minute tour** on first start (reopen it from the tray or Settings).
 

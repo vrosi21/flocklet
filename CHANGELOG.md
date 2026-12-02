@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0
+
+- Pet world: a fullscreen mode in its own window (`?view=world`, not on top, so a pet's chat opens in front of it),
+  from the sidebar's four-corner button; Esc, Back or the tray shortcut return, and Main and the boards that were
+  showing come back (`revealWindow` waits while it is open). A room per board plus Main's (`src/world.js`: rects as
+  fractions of the map, auto grid; the first room you arrange pins them all; "Tidy rooms" clears them). Pets only,
+  names above (`cfg.world.names`). Click a pet: its chat; its arrow or right-click: its card. Drag a pet to another
+  room: its session moves to that board (`board move` with `keep: true`, so an emptied board stays a room). Drag a
+  room by its name to move it, by its corner to resize it.
+- Pets live there (`renderer/life.js`, pure): a desk per pet on each room's back wall; working sits behind it and
+  types (its lid glows), thinking paces in front, waiting steps toward you and jumps, done twirls then strolls,
+  idle wanders, asleep / out of usage / stopped stay put. Walking waddles and faces its way; depth by y. Subagents
+  trail their pet as little ones (up to 3, then +n). Reduced motion: no walking.
+- To review: a finished turn stays "done" until you pet its pet (its green hand on the card, dock pet or world pet,
+  or "Pet it" in its menu), even after a restart (`src/review.js`: `cfg.review` / `cfg.petted`, kept 60 days). A
+  hand strokes its head, it beams, hearts, then it rests (idle). A new turn clears it too.
+- Dev copy tests: `fakeState` takes `subagents` and `activity`.
+
 ## 0.6.8
 
 - A board tab you are on minimises the main card when clicked (`mainHidden`), like Home; clicked again, the card comes

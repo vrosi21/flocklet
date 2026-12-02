@@ -1,10 +1,10 @@
 // Flocklet overlay. Untrusted strings (titles, commands, messages) only ever go
 // through text nodes; innerHTML is used solely for constant SVGs (icons below, pets.js).
 const api = window.agentdeck;
-// Which window this page is: Main, a board (?board=<id>) or the carried pet (?view=carry).
+// Which window this page is: Main, a board (?board=<id>), the carried pet (?view=carry) or the pet world (?view=world).
 const PARAMS = new URLSearchParams(location.search);
 const BOARD_ID = PARAMS.get('board');
-const VIEW = BOARD_ID ? 'board' : PARAMS.get('view') === 'carry' ? 'carry' : 'main';
+const VIEW = BOARD_ID ? 'board' : ['carry', 'world'].includes(PARAMS.get('view')) ? PARAMS.get('view') : 'main';
 document.documentElement.classList.add(`v-${VIEW}`);
 // The cards this page shows: its board's (a board window), or the board opened on Main's card, or Main's own.
 const myBoard = () => (VIEW === 'board' ? BOARD_ID : (state && state.ui.boardView) || null);
@@ -26,8 +26,32 @@ function pet(kind, petState, extra = {}) {
   el.innerHTML = P.petSvg(kind); // constant markup only
   const e = extra['data-key'] && emotes.get(extra['data-key']);
   if (e) showEmote(el, e);
+  const pt = extra['data-key'] && petting.get(extra['data-key']);
+  if (pt) { // being petted: a hand strokes its head (in phase if the page is rebuilt meanwhile)
+    el.dataset.petting = '';
+    el.style.setProperty('--page', `-${Date.now() - pt}ms`);
+    const hand = h('span', { class: 'pethand', 'aria-hidden': 'true' });
+    hand.innerHTML = PET_HAND; // constant markup only
+    el.append(hand);
+  }
   return el;
 }
+// To review: a done pet keeps its "done" (even after a restart) until you pet it: its hand button, or "Pet it" in
+// its menu. A hand strokes its head, it beams and hearts float up, then it rests (idle). main.js keeps the marks.
+const petting = new Map(); // session key -> when you started petting it
+const PET_MS = 1400;
+const PET_HAND = '<svg viewBox="0 0 24 16" class="pethand-svg"><path class="ph-hand" d="M3 9.6C3 6.2 5.4 4.2 9 4.2h6.4c1.5 0 2.5.9 2.5 2.1 0 .8-.5 1.4-1.2 1.7h1.9c1.3 0 2.2.9 2.2 2s-.9 2-2.2 2H9.4C5.6 12 3 11.9 3 9.6z"/><path class="ph-line" d="M10.2 8h5.2M10.6 10.1h6.9"/></svg>';
+function petIt(c) {
+  if (!c || petting.has(c.key)) return;
+  closeMenu();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { api.pet(c.key); return; }
+  petting.set(c.key, Date.now());
+  render();
+  setTimeout(() => emote(c.key, 'heart'), 950);
+  setTimeout(() => { petting.delete(c.key); api.pet(c.key); render(); }, PET_MS);
+}
+const patBtn = (c) => h('button', { class: 'patme', title: `${c.name} is done. Looked at it? Pet it (it rests until its next turn)`,
+  'aria-label': `Pet ${c.name}: reviewed`, onclick: (e) => { e.stopPropagation(); petIt(c); } }, icon('hand'));
 
 // Emotes: now and then a busy pet does something cute for a moment (a hop, a heart, a little tune, a twirl,
 // a stretch, sparkles). About one per pet every 40 s, at most two at once; never for idle, asleep or stuck pets.
@@ -182,6 +206,7 @@ function boardStyle(ui) {
 let ctx = null;
 function closeMenu() { if (ctx) { ctx.remove(); ctx = null; } }
 function sessionMenu(e, c, where) {
+  if (VIEW === 'world') where = 'world'; // a card in the pet world, too
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -195,10 +220,12 @@ function sessionMenu(e, c, where) {
     h('div', { class: 'ctxhead' }, c.name),
     c.canJump && item('Open in Claude', icon('jump'), () => api.jump(c.hostId)),
     where === 'dock' && item(dockOpen === c.key ? 'Hide the details' : 'Details', icon(dockOpen === c.key ? 'down' : 'up'), () => clickDockPet(c)),
+    where === 'world' && item('Details', icon('up'), () => window.worldDetails(c.key)),
+    c.review && item('Pet it: I have reviewed it', icon('hand'), () => petIt(c)),
     item(c.pinned ? 'Unpin' : 'Pin: keep this card', icon('pin'), () => api.pin(c.key, !c.pinned)),
     c.group === 'active' && !c.pinned && item('Hide this card', icon('close'), () => api.hideCard(c.id)),
     item(c.quiet ? 'Turn notifications on' : 'Mute notifications', icon(c.quiet ? 'bell' : 'bellOff'), () => api.quiet(c.key, !c.quiet)),
-    where !== 'dock' && item('Pet and colour', icon('brush'), () => togglePetMenu(c, where)),
+    where !== 'dock' && where !== 'world' && item('Pet and colour', icon('brush'), () => togglePetMenu(c, where)),
     h('div', { class: 'ctxsep' }),
     h('div', { class: 'ctxlabel' }, 'Move to'),
     boards.map((b) => item(b.name, b.id ? boardSquare(b) : icon('home'), () => api.board({ op: 'move', id: b.id, items: { keys: [c.key], name: c.name } }))),
@@ -396,7 +423,8 @@ const WAIT_LABEL = { permission: 'Needs permission', question: 'Asks a question'
 function statusLine(c) {
   switch (c.state) {
     case 'waiting': return h('div', { class: 'line2 wait' }, WAIT_LABEL[c.waiting?.kind] || 'Needs you', h('span', { class: 'sep' }, '·'), timer(c.since));
-    case 'done': return h('div', { class: 'line2 ok' }, 'Done', h('span', { class: 'sep' }, '·'), timer(c.since, ''), ' ago');
+    case 'done': return h('div', { class: 'line2 ok' }, 'Done', h('span', { class: 'sep' }, '·'), timer(c.since, ''), ' ago',
+      c.review && h('span', { class: 'muted' }, ' · to review'));
     case 'error': return c.limited
       ? h('div', { class: 'line2 tired' }, 'Out of usage', h('span', { class: 'muted' }, ' · napping until your limit resets'))
       : h('div', { class: 'line2 err' }, 'Stopped', c.error && h('span', { class: 'muted' }, ` · ${c.error}`));
@@ -553,6 +581,7 @@ function card(c, depth = 0, it = null) {
     statusLine(c),
     detailLine(c)),
   h('div', { class: 'actions' },
+    c.review && btn('hand', `Looked at it? Pet ${c.name}: it rests until its next turn`, () => petIt(c), { class: 'ib pat' }),
     btn('jump', c.canJump ? 'Open this session in Claude' : 'Terminal session (no desktop link)', () => api.jump(c.hostId), { disabled: !c.canJump }),
     c.pinned
       ? btn('pin', 'Pinned: click to unpin', () => api.pin(c.key, false), { class: 'ib on pinned' })
@@ -729,7 +758,7 @@ function dockPet(c, open, names) {
     'aria-label': `${c.name}: ${word}`, 'data-k': c.key,
     onclick: () => hopToChat(c), onmouseenter: () => markSeen(c),
     oncontextmenu: (e) => sessionMenu(e, c, 'dock') },
-  unseen && h('span', { class: `bubble ${c.limited ? 'limited' : c.state}` }, b),
+  c.review ? patBtn(c) : unseen && h('span', { class: `bubble ${c.limited ? 'limited' : c.state}` }, b),
   c.canJump && h('span', { class: 'dinfo', 'aria-hidden': 'true', title: on ? 'Hide the details' : 'Details',
     onclick: (e) => { e.stopPropagation(); clickDockPet(c); } }, icon(on ? 'down' : 'up')),
   h('span', { class: 'dpetimg' }, pet(c.pet, P.petState(c), { 'data-key': c.key })),
@@ -1071,6 +1100,8 @@ function renderShell(cards, ui) {
     railTabs(ui, cards),
     railWindows(ui, cards),
     h('span', { class: 'spacer' }),
+    h('button', { class: 'rbtn rworld', title: 'Pet world: every board is a room, full screen (Esc brings you back)', 'aria-label': 'Pet world',
+      onclick: () => api.world({ op: 'open' }) }, icon('fullscreen')),
     railButton('settings', 'gear', 'Settings'),
     btn(bare ? 'eye' : 'eyeOff', bare ? 'Show the panels again' : 'Hide the panels (Main, Sessions / Settings, boards): only this sidebar stays',
       () => api.set({ panelsHidden: !bare }), { class: `ib small rhide${bare ? ' on' : ''}` }),
@@ -1148,6 +1179,7 @@ let lastKeys = null; // the cards on this page last time: new ones pop in
 function render() {
   if (holdRender || carryHold) { renderMissed = true; return; }
   if (VIEW === 'carry' || !state) return;
+  if (VIEW === 'world') { applyTheme(state.ui); window.renderWorld(); return; } // world.js
   const { cards, ui, hooks } = state;
   const deck = onDeck(cards);
   const panel = document.getElementById('panel');
@@ -1335,7 +1367,7 @@ function listContent(list) {
 }
 function reportSize() {
   const panel = document.getElementById('panel');
-  if (VIEW === 'carry') return;
+  if (VIEW === 'carry' || VIEW === 'world') return;
   let height = 0;
   let listFull = 0;
   for (const el of panel.children) {
@@ -1410,6 +1442,7 @@ function detectTransitions(cards) {
 
 api.onDropzone((on) => document.getElementById('panel').classList.toggle('dropzone', on));
 api.onFx((what) => {
+  if (what.startsWith('pet:')) { petIt((state.cards || []).find((x) => x.key === what.slice(4))); return; }
   if (what.startsWith('details:')) { // from Windows' own session menu in a small dock
     const c = (state.cards || []).find((x) => x.key === what.slice(8));
     if (c) clickDockPet(c);
