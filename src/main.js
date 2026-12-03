@@ -25,6 +25,7 @@ const Boards = require('./boards');
 const HookPolicy = require('./hookPolicy');
 const World = require('../renderer/rooms');
 const Queue = require('./queue');
+const { readChat } = require('./chat');
 const Review = require('./review');
 const INSTALLED = Release.isInstalled(app);
 // A copy run from source is the dev copy. It runs next to the installed (prod) one: own settings folder (so its
@@ -1033,6 +1034,18 @@ function nextQueued(ev) {
   log('queue', { op: 'handed', left: next.left });
   return { decision: 'block', reason: Queue.reasonFor(next.item.text) };
 }
+
+// A session's chat for the chat pop-up (chat.js): read from its transcript when you open it and while it is open.
+// Never logged.
+ipcMain.handle('ui:chat', (_e, key) => {
+  if (typeof key !== 'string' || !KEY_RE.test(key)) return null;
+  const c = (lastCards || []).find((x) => x.key === key);
+  let file = null;
+  if (FAKE) file = c && typeof c.transcript === 'string' ? c.transcript : null; // dev copy tests
+  else if (store) file = store.transcriptOf(key, path.join(CLAUDE_DIR, 'projects'), path.join);
+  const chat = file && readChat(file);
+  return chat ? { key, ...chat } : { key, entries: [], missing: true };
+});
 
 // Your own name for a session, only in Flocklet: Claude keeps its own (an empty name goes back to Claude's).
 ipcMain.on('ui:sessionName', (_e, key, name) => {

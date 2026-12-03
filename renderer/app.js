@@ -241,6 +241,7 @@ function sessionMenu(e, c, where) {
     item(c.quiet ? 'Turn notifications on' : 'Mute notifications', icon(c.quiet ? 'bell' : 'bellOff'), () => api.quiet(c.key, !c.quiet)),
     // after this click is done: a click outside a pet menu closes it (document listener below)
     where !== 'dock' && item('Pet and colour', icon('brush'), () => setTimeout(() => (where === 'world' ? window.worldPetPick(c) : togglePetMenu(c, where)), 0)),
+    where !== 'dock' && item('Read the chat', icon('book'), () => openChat(c)),
     where !== 'dock' && item((c.queue || []).length ? `Prompts (${c.queue.length})` : 'Line up prompts', icon('list'),
       () => setTimeout(() => (where === 'world' ? window.worldQueue(c) : toggleQueue(c)), 0)),
     h('button', { class: 'ctxi', role: 'menuitem', title: 'Your own name for it, only here in Flocklet (Claude keeps its name)', onclick: rename },
@@ -286,6 +287,7 @@ const delBtn = (b) => h('span', { class: 'rdel', role: 'button', 'aria-label': `
   onclick: (e) => askDeleteBoard(e, b) }, icon('trash'));
 document.addEventListener('pointerdown', (e) => { if (ctx && !e.target.closest('.ctxmenu')) closeMenu(true); }, true);
 document.addEventListener('keydown', (e) => { if (ctx && e.key === 'Escape') { e.stopPropagation(); closeMenu(); } }, true);
+document.addEventListener('keydown', (e) => { if (chat && !ctx && e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeChat(); } }, true);
 window.addEventListener('blur', () => closeMenu(true));
 
 // ---------- tooltips in this window's own style (Windows' plain ones only where they would not fit) ----------
@@ -557,7 +559,8 @@ function waitBox(c) {
 
 function detailLine(c) {
   if (c.state === 'waiting' && c.waiting) return waitBox(c);
-  if (c.state === 'done' && c.lastMessage) return h('div', { class: 'lastmsg' }, c.lastMessage);
+  if (c.state === 'done' && c.lastMessage) return h('div', { class: 'lastmsg readable', title: 'Read the whole chat',
+    onclick: (e) => { e.stopPropagation(); openChat(c); } }, c.lastMessage);
   if (c.state === 'working') {
     const p = c.progress;
     return h('div', { class: 'line3' },
@@ -583,6 +586,92 @@ function foldBadge(it) {
   if (!it || !it.folded || !it.hidden) return null;
   return h('span', { class: `fbadge${it.hiddenWaiting ? ' hot' : ''}` },
     `${it.hidden} hidden`, it.hiddenWaiting ? ` · ${it.hiddenWaiting} need${it.hiddenWaiting > 1 ? '' : 's'} you` : '');
+}
+
+// ---------- a session's chat in a pop-up: its transcript on your PC, read by main (ui:chat), kept current ----------
+let chat = null; // { key, el, log, head, at, sig, loaded, timer, poll }
+const shortTool = (n) => n.replace(/^mcp__.+?__/, '').replace(/_/g, ' ');
+const clockOf = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function chatText(text) { // fenced code as blocks, the rest as written
+  const parts = [];
+  const re = /```[^\n]*\n([\s\S]*?)(?:```|$)/g;
+  let last = 0;
+  let m;
+  const plain = (t) => { t = t.replace(/^\n+|\s+$/g, ''); if (t) parts.push(h('div', { class: 'ctext' }, t)); };
+  while ((m = re.exec(text))) {
+    plain(text.slice(last, m.index));
+    parts.push(h('pre', { class: 'ccode' }, m[1].replace(/\n$/, '')));
+    last = re.lastIndex;
+  }
+  plain(text.slice(last));
+  return parts;
+}
+function chatEntry(e) {
+  if (e.who === 'tools') {
+    const names = [...new Set(e.tools.map(shortTool))];
+    return h('div', { class: 'cmsg tools' }, icon('code'),
+      `${e.tools.length} step${e.tools.length > 1 ? 's' : ''}: ${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''}`);
+  }
+  return h('div', { class: `cmsg ${e.who}` },
+    h('div', { class: 'cwho' }, e.who === 'you' ? 'You' : 'Claude', e.at > 0 && h('span', { class: 'cat' }, clockOf(e.at))),
+    chatText(e.text));
+}
+function chatHead(c) {
+  const word = c.limited ? 'out of usage' : STATE_WORD[c.state] || 'idle';
+  return h('div', { class: 'chathead' }, pet(c.pet, P.petState(c), { class: 'pet' }),
+    h('span', { class: 'cname' }, c.name), h('span', { class: `sbadge ${c.state}` }, word),
+    h('span', { class: 'spacer' }),
+    c.canJump && btn('jump', 'Open this chat in Claude', () => api.jump(c.hostId)),
+    btn('close', 'Close (Esc)', closeChat));
+}
+async function loadChat() {
+  if (!chat) return;
+  const { key } = chat;
+  chat.at = Date.now();
+  const data = await api.chat(key);
+  if (!chat || chat.key !== key || !data) return;
+  const log = chat.log;
+  const stick = !chat.loaded || log.scrollHeight - log.scrollTop - log.clientHeight < 48; // reading older parts: stay there
+  log.replaceChildren(...[
+    data.cut && h('div', { class: 'cnote' }, 'Older messages are in Claude.'),
+    data.missing ? h('div', { class: 'cnote' }, 'No chat to show yet. Flocklet finds it once this session does something.')
+      : data.entries.length ? data.entries.map(chatEntry) : h('div', { class: 'cnote' }, 'Nothing said yet.'),
+  ].flat().filter(Boolean));
+  chat.loaded = true;
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+function closeChat() {
+  if (!chat) return;
+  clearTimeout(chat.timer);
+  clearInterval(chat.poll);
+  chat.el.remove();
+  chat = null;
+}
+function openChat(c) {
+  closeChat();
+  if (innerWidth < 300 || innerHeight < 240) { if (c.canJump) api.jump(c.hostId); return; } // a dock: too small, Claude's own
+  const log = h('div', { class: 'chatlog', tabindex: '-1', 'aria-live': 'polite' });
+  const head = chatHead(c);
+  const box = h('div', { class: 'chatbox', role: 'dialog', 'aria-label': `Chat with ${c.name}`, style: petColor(c) }, head, log);
+  const el = h('div', { class: 'chatwrap', onclick: (e) => { if (e.target === el) closeChat(); } }, box);
+  document.body.append(el);
+  chat = { key: c.key, el, log, head, at: 0, sig: `${c.state}|${c.lastActivityAt}`, loaded: false, timer: 0,
+    poll: setInterval(() => { const x = chat && state.cards.find((k) => k.key === chat.key); if (x && busyTurn(x)) loadChat(); }, 3000) };
+  loadChat();
+  log.focus();
+}
+function chatOnState() { // its header follows the session; new activity reads the chat again (at most once a second)
+  const c = chat && state.cards.find((x) => x.key === chat.key);
+  if (!c) return;
+  const head = chatHead(c);
+  chat.head.replaceWith(head);
+  chat.head = head;
+  chat.el.firstChild.style.cssText = petColor(c);
+  const sig = `${c.state}|${c.lastActivityAt}`;
+  if (sig === chat.sig) return;
+  chat.sig = sig;
+  clearTimeout(chat.timer);
+  chat.timer = setTimeout(loadChat, Math.max(250, 1000 - (Date.now() - chat.at)));
 }
 
 // ---------- prompts you line up for a pet: auto (one each time a turn ends) and waiting (you send them) ----------
@@ -1577,6 +1666,7 @@ api.onFx((what) => {
 api.onState((s) => {
   state = s;
   if (qRefocus) { focusAfterRender = qRefocus; qRefocus = null; }
+  chatOnState();
   detectTransitions(s.cards);
   scheduleRender();
 });

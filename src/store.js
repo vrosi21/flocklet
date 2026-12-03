@@ -99,6 +99,16 @@ class SessionStore {
     this._emit();
   }
 
+  // Where a card's transcript is: from its hooks, or named the way Claude Code names it.
+  transcriptOf(key, projectsDir, join) {
+    for (const r of this.sessions.values()) {
+      if (r.hostId !== key && r.id !== key) continue;
+      if (r.transcriptPath) return r.transcriptPath;
+      if (r.cwd && !r.id.startsWith('local_')) return join(projectsDir, r.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${r.id}.jsonl`);
+    }
+    return null;
+  }
+
   // Sessions on the deck and where their transcript is (from hooks, or derived like Claude Code names it).
   contextTargets(projectsDir, join) {
     const out = [];

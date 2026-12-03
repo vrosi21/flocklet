@@ -29,6 +29,7 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   so you can see what you still have to look at.
 - **Line up prompts**: give a session its next prompts. The ones marked Next go in by themselves, one each time a
   turn ends; Waiting ones stay until you send them.
+- **Read the chat**: a session's whole chat in a pop-up, kept current while it works (or click a done card's reply).
 - **Right-click a session** to open, pin, hide, mute, rename (only in Flocklet) or move it. The sidebar's eye hides
   every panel but itself.
 - **A one-minute tour** on first start (reopen it from the tray or Settings).
@@ -50,7 +51,8 @@ Everything stays on your computer.
 
 - On start, Flocklet adds HTTP hooks to `~/.claude/settings.json` (a backup is made first) that send
   session events to `127.0.0.1:4777` with a random token; on quit it removes them again.
-- It reads Claude's local session files to list your sessions and their parent/child links.
+- It reads Claude's local session files to list your sessions and their parent/child links, and a session's
+  transcript when you open its chat.
 - Flocklet never reads your Claude login and never contacts Anthropic; its only network traffic is the
   GitHub update check.
 - Answers you give in the panel go back only to the waiting Claude Code session.

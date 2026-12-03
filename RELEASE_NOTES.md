@@ -1,3 +1,2 @@
-- **Line up prompts for a session.** Right-click it and pick Line up prompts. The ones under Next go in by themselves, one each time its turn ends; Waiting ones stay until you send them. Edit, reorder, hold or delete them; Ctrl+Enter adds one. Claude shows a handed-over prompt as a "Stop hook" message: that is how it looks, nothing went wrong.
-- **Send** a lined-up prompt: a working session gets it right after its turn; one that is not working gets it on your clipboard and its chat opens, so you paste it.
-- **Rename a session, only in Flocklet.** Right-click, Rename. Claude keeps its own name; "Back to Claude's name" undoes it, and search finds either.
+- **Read a session's chat.** Right-click a session and pick Read the chat, or click the last reply on a finished card. You see your prompts and Claude's whole replies (code as code), with the tools it used in between, and it keeps up while the session works.
+- Esc or a click beside it closes it. In the pet world it opens over the map.

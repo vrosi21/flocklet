@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1
+
+- Read a session's chat in a pop-up: "Read the chat" in its right-click menu, or click a done card's last reply.
+  Your prompts, Claude's replies in full (code blocks as blocks) and the tools it used in between, by name.
+  `src/chat.js` reads only the end of the transcript Claude Code keeps on your PC (the last 4 MB, 120 messages;
+  tool output, thinking, subagents and system reminders left out); `ui:chat` (invoke) finds it from the hooks'
+  `transcript_path` or the way Claude Code names it (`store.transcriptOf`). Never logged. It keeps up while open (new
+  activity, and every 3 s while the session works) and stays where you are when you scroll up. Esc, the x or a click
+  beside it closes it; in the pet world Esc closes only the chat and the wheel scrolls it, not the map. A dock is too
+  small: it opens the chat in Claude instead.
+
 ## 0.8.0
 
 - Your own name for a session, only in Flocklet: Rename in its right-click menu (the menu's name turns into a box;

@@ -597,7 +597,7 @@
     applyCam(true, true);
   }
   map.addEventListener('wheel', (e) => {
-    if (!cam || (e.target instanceof Element && e.target.closest('.wpop'))) return; // the card scrolls itself
+    if (!cam || (e.target instanceof Element && e.target.closest('.wpop, .chatwrap'))) return; // the card / chat scrolls itself
     e.preventDefault();
     if (drag && drag.kind !== 'pan') return;
     const box = map.getBoundingClientRect();
@@ -790,7 +790,7 @@
     swallow = false;
     if (drag || !state || !cam) return;
     const t = e.target;
-    if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu, .wempty')) return;
+    if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu, .wempty, .chatwrap')) return;
     if (e.button === 1) { press = { kind: 'pan', x: e.clientX, y: e.clientY, pid: e.pointerId }; return; } // middle button: look around
     if (e.button !== 0 || t.closest('.dinfo, .patme, .rbtn, input')) return;
     const pe = t.closest('.wpet[data-k]');
@@ -817,7 +817,7 @@
   window.addEventListener('click', (e) => {
     if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); return; }
     // a click on the bare floor or the map closes the card
-    if (open && !e.target.closest('.wpop, .wpet, .ctxmenu')) { open = null; window.renderWorld(); }
+    if (open && !e.target.closest('.wpop, .wpet, .ctxmenu, .chatwrap')) { open = null; window.renderWorld(); }
     if (adding && !e.target.closest('.wadd')) { adding = false; window.renderWorld(); }
   }, true);
   window.addEventListener('keydown', (e) => {
