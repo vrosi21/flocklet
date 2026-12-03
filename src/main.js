@@ -1000,15 +1000,26 @@ ipcMain.on('ui:sessionMenu', (e, key, dock) => {
   Menu.buildFromTemplate(items).popup({ window: w });
 });
 
-// Prompts you line up for a session (queue.js). Send: a working session gets it right after its turn; one that is
-// not working gets it on your clipboard and its chat opens, so you paste it (Claude Code has no way in from outside).
+// Prompts you line up for a session (queue.js). Send: a working session reads it at its next tool step (or when its
+// turn ends); one that is not working gets it on your clipboard and its chat opens, so you paste it (Claude Code has
+// no way in from outside). sendText: a new message sent at once (kept as waiting until you paste it, when not working).
 ipcMain.on('ui:queue', (_e, op) => {
   if (!op || typeof op !== 'object') return;
-  if (op.op === 'send') {
+  if (op.op === 'send' || op.op === 'sendText') {
     const c = (lastCards || []).find((x) => x.key === op.key);
-    const it = c && (cfg.queue[op.key] || []).find((i) => i.id === op.id);
+    if (!c) return;
+    const busy = c.state === 'working' || c.state === 'waiting';
+    if (op.op === 'sendText') {
+      const added = Queue.apply(cfg.queue, { op: 'add', key: op.key, text: op.text, hold: !busy });
+      if (!added) return;
+      cfg.queue = added;
+      op = { op: 'send', key: op.key, id: added[op.key][added[op.key].length - 1].id };
+      saveConfig();
+      pushState();
+    }
+    const it = (cfg.queue[op.key] || []).find((i) => i.id === op.id);
     if (!it) return;
-    if (c.state === 'working' || c.state === 'waiting') op = { op: 'front', key: op.key, id: op.id };
+    if (busy) op = { op: 'now', key: op.key, id: op.id };
     else {
       if (FAKE) log('queue', { op: 'copy', fake: true }); else clipboard.writeText(it.text); // dev copy tests: never your clipboard
       if (c.canJump) ipcMain.emit('ui:jump', null, c.hostId);
@@ -1023,6 +1034,18 @@ ipcMain.on('ui:queue', (_e, op) => {
   pushState();
   log('queue', { op: op.op }); // never the text
 });
+// A working session's tool step ended: hand over what you sent now, as context Claude reads before its next step
+// (a PostToolUse hook's additionalContext, code.claude.com/docs/en/hooks). Subagents' steps are not its own.
+function nowQueued(ev) {
+  if (ev.hook_event_name !== 'PostToolUse' || !ev.session_id || ev.agent_id) return null;
+  const got = Queue.takeNow(cfg.queue, store.keysOf(ev.session_id));
+  if (!got) return null;
+  cfg.queue = got.q;
+  saveConfig();
+  pushState();
+  log('queue', { op: 'sent now', n: got.items.length });
+  return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: Queue.nowContext(got.items.map((i) => i.text)) } };
+}
 // A turn ended: hand over the next auto prompt, if there is one. Claude Code reads a Stop hook's "block" as
 // "keep going" and gives the reason to Claude (code.claude.com/docs/en/hooks). Returns the reply, or null.
 function nextQueued(ev) {
@@ -1405,6 +1428,7 @@ function boardOp(op) {
       const n = Boards.addBoard(cfg, { id, name: items ? boardNameFor(items) : `Board ${cfg.boards.length + 1}`, items });
       if (!n) return;
       n.inside = true;
+      if (op.fromWorld) break; // a new room in the pet world is named in its bar there; Main's card stays as it is
       n.fresh = !items || /^Board \d+$/.test(n.name);
       cfg.view = n.id;
       break;
@@ -1429,6 +1453,7 @@ function boardOp(op) {
 }
 ipcMain.on('ui:board', (e, op) => {
   if (op && op.op === 'askDelete') { const b = boardById(op.id); if (b) askDelete(b, BrowserWindow.fromWebContents(e.sender)); return; }
+  if (op && typeof op === 'object') op = { ...op, fromWorld: paneOf(e).kind === 'world' };
   boardOp(op);
 });
 // Delete a board after asking, in Windows' own dialog (from the menu, or a window too small for Flocklet's own).
@@ -1680,6 +1705,8 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
           }
           if (ev.hook_event_name === 'Stop' || ev.hook_event_name === 'PostToolUse') setTimeout(() => refreshContext(ev.session_id), 300);
           if (fed) { reply.send(fed); return true; }
+          const now = nowQueued(ev);
+          if (now) { reply.send(now); return true; }
           return false;
         },
         onError: (e) => console.error('hook server', e),

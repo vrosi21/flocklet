@@ -242,7 +242,7 @@ function sessionMenu(e, c, where) {
     // after this click is done: a click outside a pet menu closes it (document listener below)
     where !== 'dock' && item('Pet and colour', icon('brush'), () => setTimeout(() => (where === 'world' ? window.worldPetPick(c) : togglePetMenu(c, where)), 0)),
     where !== 'dock' && item('Read the chat', icon('book'), () => openChat(c)),
-    where !== 'dock' && item((c.queue || []).length ? `Prompts (${c.queue.length})` : 'Line up prompts', icon('list'),
+    where !== 'dock' && item((c.queue || []).length ? `Prompts (${c.queue.length})` : busyTurn(c) ? 'Send a message' : 'Line up prompts', icon('list'),
       () => setTimeout(() => (where === 'world' ? window.worldQueue(c) : toggleQueue(c)), 0)),
     h('button', { class: 'ctxi', role: 'menuitem', title: 'Your own name for it, only here in Flocklet (Claude keeps its name)', onclick: rename },
       h('span', { class: 'ctxic' }, icon('pencil')), h('span', { class: 'ctxt' }, 'Rename')),
@@ -649,6 +649,7 @@ function closeChat() {
 }
 function openChat(c) {
   closeChat();
+  c = (state && state.cards.find((x) => x.key === c.key)) || c; // the newest, even if this window has not redrawn yet
   if (innerWidth < 300 || innerHeight < 240) { if (c.canJump) api.jump(c.hostId); return; } // a dock: too small, Claude's own
   const log = h('div', { class: 'chatlog', tabindex: '-1', 'aria-live': 'polite' });
   const head = chatHead(c);
@@ -678,7 +679,8 @@ function chatOnState() { // its header follows the session; new activity reads t
 let qFor = null;           // key of the card whose prompts are open
 let qEdit = null;          // { id, text } of the prompt you are editing
 let qNote = null;          // { key, text }: what Send just did
-let qRefocus = null;       // the new-prompt box to focus once the state shows what you added
+let qRefocus = null;       // { key, n }: its new-prompt box gets focus back once the state shows what you added
+const qMark = (c) => ({ key: c.key, n: (c.queue || []).length });
 const qDraft = new Map();  // key -> the new prompt you are typing (kept through renders)
 const busyTurn = (c) => c.state === 'working' || c.state === 'waiting'; // a turn is going: it ends with a Stop
 function toggleQueue(c) {
@@ -694,35 +696,50 @@ function addQueued(c, hold) {
   api.queue({ op: 'add', key: c.key, text, hold });
   qDraft.delete(c.key);
   qNote = null;
-  qRefocus = `qnew:${c.key}`;
+  qRefocus = qMark(c);
   const box = document.querySelector(`[data-focus="${CSS.escape(`qnew:${c.key}`)}"]`);
   if (box) { box.value = ''; box.blur(); }
 }
+const sentNote = (c) => (busyTurn(c) ? 'Sent: Claude reads it at its next step (or when this turn ends).'
+  : c.canJump ? 'Copied. Its chat is opening: paste it there (Ctrl+V).' : 'Copied: paste it in its terminal (Ctrl+V).');
 function sendQueued(c, i) {
   api.queue({ op: 'send', key: c.key, id: i.id });
-  qNote = { key: c.key, text: busyTurn(c) ? 'Next up: it goes in when this turn ends.'
-    : c.canJump ? 'Copied. Its chat is opening: paste it there (Ctrl+V).' : 'Copied: paste it in its terminal (Ctrl+V).' };
+  qNote = { key: c.key, text: sentNote(c) };
+  render();
+}
+// A new message, sent at once: a working session reads it at its next step; another is copied for you to paste.
+function sendNew(c) {
+  const text = (qDraft.get(c.key) || '').trim();
+  if (!text) return;
+  api.queue({ op: 'sendText', key: c.key, text });
+  qDraft.delete(c.key);
+  qNote = { key: c.key, text: sentNote(c) };
+  qRefocus = qMark(c);
+  const box = document.querySelector(`[data-focus="${CSS.escape(`qnew:${c.key}`)}"]`);
+  if (box) { box.value = ''; box.blur(); }
   render();
 }
 function queueLine(c) {
   const list = c.queue || [];
   if (!list.length || qFor === c.key) return null;
-  const auto = list.filter((i) => !i.hold);
-  const first = (auto[0] || list[0]).text.split('\n')[0];
+  const auto = list.filter((i) => !i.hold && !i.now);
+  const now = list.filter((i) => i.now);
+  const first = (now[0] || auto[0] || list[0]).text.split('\n')[0];
   return h('button', { class: 'qline', title: 'Your prompts for it: click to see them',
     onclick: (e) => { e.stopPropagation(); toggleQueue(c); } },
-  icon('list'), h('span', { class: 'qcount' }, auto.length ? `${auto.length} next` : `${list.length} waiting`),
+  icon('list'), h('span', { class: 'qcount' }, now.length ? `${now.length} sending` : auto.length ? `${auto.length} next` : `${list.length} waiting`),
   h('span', { class: 'qfirst' }, first));
 }
 function queueBox(c) {
   const list = c.queue || [];
-  const auto = list.filter((i) => !i.hold);
+  const now = list.filter((i) => i.now);
+  const auto = list.filter((i) => !i.hold && !i.now);
   const wait = list.filter((i) => i.hold);
   const quiet = (e) => e.stopPropagation(); // the card under it opens the chat on a click
   const keys = (e, enter, esc) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enter(e); } else if (e.key === 'Escape') esc(e); };
   const row = (i, n, of) => {
     const editing = qEdit && qEdit.id === i.id;
-    return h('div', { class: `qitem${i.hold ? ' hold' : ''}`, 'data-q': i.id },
+    return h('div', { class: `qitem${i.hold ? ' hold' : ''}${i.now ? ' now' : ''}`, 'data-q': i.id },
       editing
         ? h('textarea', { class: 'text qtext', 'data-focus': `qedit:${i.id}`, rows: '3', maxlength: '4000', 'aria-label': 'Edit this prompt',
           oninput: (e) => { qEdit.text = e.target.value; },
@@ -736,7 +753,7 @@ function queueBox(c) {
         i.hold
           ? btn('bolt', 'Make it automatic: it goes in when a turn ends', () => api.queue({ op: 'hold', key: c.key, id: i.id, on: false }), { class: 'ib small' })
           : btn('hand', 'Hold it: it waits until you send it', () => api.queue({ op: 'hold', key: c.key, id: i.id, on: true }), { class: 'ib small' }),
-        btn('jump', busyTurn(c) ? 'Send it next: right after this turn' : 'Send: copy it and open the chat to paste it', () => sendQueued(c, i), { class: 'ib small' }),
+        !i.now && btn('jump', busyTurn(c) ? 'Send now: Claude reads it at its next step' : 'Send: copy it and open the chat to paste it', () => sendQueued(c, i), { class: 'ib small' }),
         btn('trash', 'Delete this prompt', () => api.queue({ op: 'del', key: c.key, id: i.id }), { class: 'ib small' })));
   };
   const section = (label, hint, items) => items.length > 0 && [
@@ -744,16 +761,19 @@ function queueBox(c) {
     items.map((i, n) => row(i, n, items.length))];
   const note = qNote && qNote.key === c.key && qNote.text;
   return h('div', { class: 'qbox', onclick: quiet, oncontextmenu: quiet, onpointerdown: quiet },
+    section('Sending', busyTurn(c) ? 'Claude reads these at its next step' : 'when it works again', now),
     section('Next', busyTurn(c) ? 'one goes in each time a turn ends' : 'they start when its next turn ends', auto),
     section('Waiting', 'until you send them', wait),
     note && h('div', { class: 'qnote', role: 'status' }, note),
     h('textarea', { class: 'text qtext', 'data-focus': `qnew:${c.key}`, rows: '2', maxlength: '4000', 'aria-label': 'A new prompt',
-      placeholder: list.length ? 'Another prompt… (Ctrl+Enter: next)' : 'A prompt for when this turn ends… (Ctrl+Enter)',
+      placeholder: busyTurn(c) ? 'A message… (Ctrl+Shift+Enter: send now, Ctrl+Enter: next)' : list.length ? 'Another prompt… (Ctrl+Enter: next)' : 'A prompt for when this turn ends… (Ctrl+Enter)',
       oninput: (e) => { qDraft.set(c.key, e.target.value); },
-      onkeydown: (e) => keys(e, () => addQueued(c, false), () => { qFor = null; render(); }) },
+      onkeydown: (e) => keys(e, () => (e.shiftKey ? sendNew(c) : addQueued(c, false)), () => { qFor = null; render(); }) },
     qDraft.get(c.key) || ''),
     h('div', { class: 'btnrow' },
-      h('button', { class: 'b primary', title: 'It goes in when a turn ends (Ctrl+Enter)', onclick: () => addQueued(c, false) }, icon('bolt'), 'Next'),
+      h('button', { class: `b${busyTurn(c) ? ' primary' : ''}`, title: busyTurn(c) ? 'Claude reads it at its next step (Ctrl+Shift+Enter)' : 'Copy it and open the chat to paste it (Ctrl+Shift+Enter)',
+        onclick: () => sendNew(c) }, icon('jump'), busyTurn(c) ? 'Send now' : 'Send'),
+      h('button', { class: `b${busyTurn(c) ? '' : ' primary'}`, title: 'It goes in when a turn ends (Ctrl+Enter)', onclick: () => addQueued(c, false) }, icon('bolt'), 'Next'),
       h('button', { class: 'b', title: 'It waits until you send it', onclick: () => addQueued(c, true) }, icon('hand'), 'Hold'),
       h('span', { class: 'spacer' }),
       h('button', { class: 'b ghost', onclick: () => { qFor = null; render(); } }, 'Done')));
@@ -1665,7 +1685,10 @@ api.onFx((what) => {
 });
 api.onState((s) => {
   state = s;
-  if (qRefocus) { focusAfterRender = qRefocus; qRefocus = null; }
+  if (qRefocus) { // not on an update from before it was added: typing in the box would hold its render back
+    const c = s.cards.find((x) => x.key === qRefocus.key);
+    if (!c || (c.queue || []).length !== qRefocus.n) { focusAfterRender = `qnew:${qRefocus.key}`; qRefocus = null; }
+  }
   chatOnState();
   detectTransitions(s.cards);
   scheduleRender();

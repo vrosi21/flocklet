@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2
+
+- Send a message to a working session mid-turn: Send now in its prompt box (Ctrl+Shift+Enter), or Send on a prompt
+  you lined up. It waits under Sending until the session's next tool step, when Flocklet's PostToolUse hook hands
+  over everything sent now, in order, as `hookSpecificOutput.additionalContext` (Claude Code's documented way for a
+  hook to add context; never at a subagent's step). If the turn ends first, the Stop hook hands them over before any
+  other prompt. A session that is not working gets it copied with its chat opened, kept as waiting until you paste
+  it. `queue.js`: `now` items, `takeNow`, `nowContext`. A working session's menu says Send a message.
+- Fix: a New room made in the pet world also switched Main's card to it and opened its name field there, hidden;
+  that field kept the focus, so Main's card stopped redrawing until you clicked it (since 0.7.2). The world names
+  its new room in its own bar, and Main's card stays as it was (`ui:board` knows the world window).
+- Fix: a prompt you just added could show only after you left the box, when another update came in between.
+- The chat pop-up reads the session as it is now, even when its window has not redrawn yet.
+
 ## 0.8.1
 
 - Read a session's chat in a pop-up: "Read the chat" in its right-click menu, or click a done card's last reply.

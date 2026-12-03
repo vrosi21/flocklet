@@ -27,8 +27,8 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back.
 - **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
   so you can see what you still have to look at.
-- **Line up prompts**: give a session its next prompts. The ones marked Next go in by themselves, one each time a
-  turn ends; Waiting ones stay until you send them.
+- **Line up prompts, or send one now**: give a session its next prompts. Next ones go in by themselves, one each time
+  a turn ends; Waiting ones stay until you send them. Send now reaches a working session at its next step.
 - **Read the chat**: a session's whole chat in a pop-up, kept current while it works (or click a done card's reply).
 - **Right-click a session** to open, pin, hide, mute, rename (only in Flocklet) or move it. The sidebar's eye hides
   every panel but itself.
@@ -57,8 +57,9 @@ Everything stays on your computer.
   GitHub update check.
 - Answers you give in the panel go back only to the waiting Claude Code session.
 - Prompts you line up stay in Flocklet's settings on your computer. When that session's turn ends, Flocklet's hook
-  hands the next one to it (Claude shows it as a Stop hook message). Flocklet never types into Claude: sending a
-  prompt to a session that is not working copies it for you to paste.
+  hands the next one to it (Claude shows it as a Stop hook message); a message you send now goes in after its next
+  tool step, as hook context. Flocklet never types into Claude: sending to a session that is not working copies the
+  prompt for you to paste.
 - If Claude Code is set to skip these hooks (your organisation's policy, or `disableAllHooks` in your settings),
   Flocklet says so in the panel and keeps showing your session list. It never changes or works around that.
 

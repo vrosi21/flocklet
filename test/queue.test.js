@@ -13,7 +13,7 @@ test('normalize keeps only well-formed queues', () => {
     'bad key!': [{ id: 'q_0000000c', text: 'x' }],
     local_b: 'nope',
   });
-  assert.deepStrictEqual(q, { local_a: [{ id: 'q_0000000a', text: 'fix it', hold: false }] });
+  assert.deepStrictEqual(q, { local_a: [{ id: 'q_0000000a', text: 'fix it', hold: false, now: false }] });
 });
 
 test('add, edit, hold, move, front, del', () => {
@@ -77,4 +77,42 @@ test('limits: text length and items per session', () => {
   let q = {};
   for (let i = 0; i < Q.MAX_ITEMS; i++) q = add(q, 'local_a', `p${i}`);
   assert.strictEqual(add(q, 'local_a', 'one too many'), null);
+});
+
+test('now: sent while it works, picked up at the next tool step, all together and in order', () => {
+  let q = add({}, 'local_a', 'next one');
+  q = add(q, 'local_a', 'stop, use the other branch');
+  q = add(q, 'local_a', 'and run the tests', true);
+  const [nx, a, b] = q.local_a;
+  q = Q.apply(q, { op: 'now', key: 'local_a', id: a.id });
+  q = Q.apply(q, { op: 'now', key: 'local_a', id: b.id });
+  assert.deepStrictEqual(q.local_a.map((i) => [i.id, i.now, i.hold]), [[a.id, true, false], [b.id, true, false], [nx.id, false, false]]);
+  assert.strictEqual(Q.apply(q, { op: 'now', key: 'local_a', id: a.id }), null, 'already being sent');
+  const got = Q.takeNow(q, ['sess-1', 'local_a']);
+  assert.deepStrictEqual(got.items.map((i) => i.text), ['stop, use the other branch', 'and run the tests']);
+  assert.deepStrictEqual(got.q.local_a.map((i) => i.text), ['next one']);
+  assert.strictEqual(Q.takeNow(got.q, ['local_a']), null);
+  const ctx = Q.nowContext(got.items.map((i) => i.text));
+  assert.ok(ctx.includes('these messages') && ctx.endsWith('stop, use the other branch\n\n---\n\nand run the tests'));
+  assert.ok(Q.nowContext(['one']).includes('this message'));
+});
+
+test('now: if the turn ends before a tool step, the Stop hands them over first, together', () => {
+  let q = add({}, 'local_a', 'next one');
+  q = add(q, 'local_a', 'urgent');
+  q = Q.apply(q, { op: 'now', key: 'local_a', id: q.local_a[1].id });
+  const s = Q.takeNext(q, ['local_a']);
+  assert.strictEqual(s.item.text, 'urgent');
+  assert.strictEqual(s.left, 1);
+  assert.strictEqual(Q.takeNext(s.q, ['local_a']).item.text, 'next one');
+});
+
+test('now: holding one stops it being sent', () => {
+  let q = add({}, 'local_a', 'x');
+  q = Q.apply(q, { op: 'now', key: 'local_a', id: q.local_a[0].id });
+  q = Q.apply(q, { op: 'hold', key: 'local_a', id: q.local_a[0].id, on: true });
+  assert.deepStrictEqual([q.local_a[0].now, q.local_a[0].hold], [false, true]);
+  assert.strictEqual(Q.takeNow(q, ['local_a']), null);
+  assert.deepStrictEqual(Q.normalize({ local_a: [{ id: 'q_0000000a', text: 'y', hold: true, now: true }] }).local_a[0],
+    { id: 'q_0000000a', text: 'y', hold: false, now: true }, 'now wins over hold');
 });

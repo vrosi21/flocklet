@@ -1,2 +1,3 @@
-- **Read a session's chat.** Right-click a session and pick Read the chat, or click the last reply on a finished card. You see your prompts and Claude's whole replies (code as code), with the tools it used in between, and it keeps up while the session works.
-- Esc or a click beside it closes it. In the pet world it opens over the map.
+- **Send a message while a session works.** Right-click a working session and pick Send a message, then Send now (Ctrl+Shift+Enter). Claude reads it right after its next step, without waiting for the turn to end. You can also Send any prompt you lined up.
+- **Fix:** making a New room in the pet world no longer freezes Main's card until you click it.
+- **Fix:** a prompt you just added shows at once.
