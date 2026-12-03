@@ -42,7 +42,7 @@
   function search(cards, query) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return cards;
-    return cards.filter((c) => (c.name || '').toLowerCase().includes(q) || (c.cwd || '').toLowerCase().includes(q));
+    return cards.filter((c) => [c.name, c.claudeName, c.cwd].some((t) => (t || '').toLowerCase().includes(q))); // your name or Claude's
   }
 
   // Parent/child forest. `cards` are shown as real rows; ancestors that are not in `cards` but exist

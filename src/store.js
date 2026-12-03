@@ -243,7 +243,14 @@ class SessionStore {
     this.sessions.delete(r.id);
   }
 
-  applyHook(ev, { at = this.now(), requestId = null } = {}) {
+  // The keys a session's card may go by (its desktop id once known, else its own id): for what you keep per card.
+  keysOf(id) {
+    const r = this.sessions.get(id);
+    return r ? [r.hostId, r.id].filter(Boolean) : [id];
+  }
+
+  // fed: Flocklet handed Claude your next queued prompt at this Stop, so the turn goes on.
+  applyHook(ev, { at = this.now(), requestId = null, fed = false } = {}) {
     if (!ev || !ev.session_id || !ev.hook_event_name) return;
     const r = this._get(ev.session_id);
     r.lastEventAt = at;
@@ -320,6 +327,11 @@ class SessionStore {
 
       case 'Stop':
         this._removeWaits(r, () => true);
+        if (fed) {
+          Object.assign(r, { state: 'working', turnStartedAt: at, activity: 'Your next queued prompt', plan: null,
+            lastMessage: null, error: null, limited: false, onDeck: true });
+          break;
+        }
         Object.assign(r, { state: 'done', doneAt: at, activity: null,
           lastMessage: ev.last_assistant_message ? clip(ev.last_assistant_message, 280) : r.lastMessage });
         if (r.plan) r.plan.items.forEach((i) => { i.status = 'completed'; });

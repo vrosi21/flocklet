@@ -1,5 +1,5 @@
 // Flocklet main process: hook server + registry watcher -> store -> overlay window.
-const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, shell, nativeImage, nativeTheme, screen, dialog, crashReporter } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, shell, nativeImage, nativeTheme, screen, dialog, crashReporter, clipboard } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -24,6 +24,7 @@ const Release = require('./release');
 const Boards = require('./boards');
 const HookPolicy = require('./hookPolicy');
 const World = require('../renderer/rooms');
+const Queue = require('./queue');
 const Review = require('./review');
 const INSTALLED = Release.isInstalled(app);
 // A copy run from source is the dev copy. It runs next to the installed (prod) one: own settings folder (so its
@@ -101,6 +102,9 @@ function loadConfig() {
   if (typeof c.mainHidden !== 'boolean') c.mainHidden = false; // the main card minimised: just the sidebar (boards stay)
   if (!c.projectNames || typeof c.projectNames !== 'object' || Array.isArray(c.projectNames)) c.projectNames = {};
   for (const [k, v] of Object.entries(c.projectNames)) if (typeof v !== 'string' || !v.trim() || k.length > 400) delete c.projectNames[k];
+  if (!c.names || typeof c.names !== 'object' || Array.isArray(c.names)) c.names = {}; // your own names for sessions, by card key (only in Flocklet)
+  for (const [k, v] of Object.entries(c.names)) if (typeof v !== 'string' || !v.trim() || k.length > 80) delete c.names[k];
+  c.queue = Queue.normalize(c.queue); // prompts you line up per session (see queue.js)
   if (!PanelSize.SIDES.includes(c.rail)) c.rail = 'left';
   if (!DRAWERS.includes(c.drawer)) c.drawer = null;
   c.boards = Boards.normalizeBoards(c.boards, Themes.normalizeTheme); // workspaces (src/boards.js)
@@ -224,6 +228,7 @@ function pushState() {
     if (Array.isArray(FAKE)) snap.talks = fakeTalks.filter((t) => Date.now() - t.at < 45e3); // dev copy tests
     if (Array.isArray(FAKE)) snap.cards = FAKE.map((c) => ({ ...c, since: c.at || Date.now() - (c.ago || 60) * 1e3, lastActivityAt: c.at || Date.now() - (c.ago || 60) * 1e3 }));
     if (Review.mark(snap.cards, cfg.review, cfg.petted)) saveConfig(); // done stays done until you pet it
+    for (const c of snap.cards) if (cfg.names[c.key]) { c.claudeName = c.name; c.name = cfg.names[c.key]; } // your name for it, only here
     snap.cards = Boards.place(Grouping.applyOrder(Grouping.decorate(snap.cards, cfg), cfg.order), cfg);
     lastCards = snap.cards;
     snap.counts = Grouping.count(snap.cards);
@@ -233,6 +238,7 @@ function pushState() {
       c.pet = cfg.pets[c.key] || cfg.petDefault || Pets.defaultPet(c.hue);
       c.colorSlot = cfg.petColors[c.key] || Pets.colorSlot(c.hue);
       c.petChosen = !!(cfg.pets[c.key] || cfg.petColors[c.key]);
+      c.queue = cfg.queue[c.key] || [];
     }
     for (const n of transitions(notifyPrev, snap.cards, { enabled: cfg.notify, quiet: cfg.quiet, first: !notifyPrimed })) showToast(n);
     notifyPrimed = true;
@@ -979,6 +985,7 @@ ipcMain.on('ui:sessionMenu', (e, key, dock) => {
     dock === true && { label: 'Details', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `details:${c.key}`); } },
     c.review && { label: 'Pet it: I have reviewed it', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `pet:${c.key}`); } },
     { label: c.pinned ? 'Unpin' : 'Pin: keep this card', click: send('ui:pin', c.key, !c.pinned) },
+    c.claudeName && { label: `Back to Claude's name: ${c.claudeName}`, click: send('ui:sessionName', c.key, '') },
     c.group === 'active' && !c.pinned && { label: 'Hide this card', click: send('ui:hideCard', c.id) },
     { label: c.quiet ? 'Turn notifications on' : 'Mute notifications', click: send('ui:quiet', c.key, !c.quiet) },
     { type: 'separator' },
@@ -990,6 +997,50 @@ ipcMain.on('ui:sessionMenu', (e, key, dock) => {
     ] },
   ].filter(Boolean);
   Menu.buildFromTemplate(items).popup({ window: w });
+});
+
+// Prompts you line up for a session (queue.js). Send: a working session gets it right after its turn; one that is
+// not working gets it on your clipboard and its chat opens, so you paste it (Claude Code has no way in from outside).
+ipcMain.on('ui:queue', (_e, op) => {
+  if (!op || typeof op !== 'object') return;
+  if (op.op === 'send') {
+    const c = (lastCards || []).find((x) => x.key === op.key);
+    const it = c && (cfg.queue[op.key] || []).find((i) => i.id === op.id);
+    if (!it) return;
+    if (c.state === 'working' || c.state === 'waiting') op = { op: 'front', key: op.key, id: op.id };
+    else {
+      if (FAKE) log('queue', { op: 'copy', fake: true }); else clipboard.writeText(it.text); // dev copy tests: never your clipboard
+      if (c.canJump) ipcMain.emit('ui:jump', null, c.hostId);
+      log('queue', { op: 'paste' });
+      return;
+    }
+  }
+  const next = Queue.apply(cfg.queue, op);
+  if (!next) return;
+  cfg.queue = next;
+  saveConfig();
+  pushState();
+  log('queue', { op: op.op }); // never the text
+});
+// A turn ended: hand over the next auto prompt, if there is one. Claude Code reads a Stop hook's "block" as
+// "keep going" and gives the reason to Claude (code.claude.com/docs/en/hooks). Returns the reply, or null.
+function nextQueued(ev) {
+  if (ev.hook_event_name !== 'Stop' || !ev.session_id || ev.agent_id) return null;
+  const next = Queue.takeNext(cfg.queue, store.keysOf(ev.session_id));
+  if (!next) return null;
+  cfg.queue = next.q;
+  saveConfig();
+  log('queue', { op: 'handed', left: next.left });
+  return { decision: 'block', reason: Queue.reasonFor(next.item.text) };
+}
+
+// Your own name for a session, only in Flocklet: Claude keeps its own (an empty name goes back to Claude's).
+ipcMain.on('ui:sessionName', (_e, key, name) => {
+  if (typeof key !== 'string' || !KEY_RE.test(key)) return;
+  const n = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  if (n) cfg.names[key] = n; else delete cfg.names[key];
+  saveConfig();
+  pushState();
 });
 
 // Your own name for a project (its folder name until you rename it; an empty name goes back to the folder's).
@@ -1608,8 +1659,14 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
             store.applyHook(ev, { requestId: broker.hold(ev, reply) });
             return true; // answered later from the panel, or released when Claude moves on
           }
-          store.applyHook(ev);
+          const fed = nextQueued(ev);
+          store.applyHook(ev, { fed: !!fed });
+          if (ev.hook_event_name === 'UserPromptSubmit' && typeof ev.prompt === 'string') { // you pasted a queued one
+            const left = Queue.dropSent(cfg.queue, store.keysOf(ev.session_id), ev.prompt);
+            if (left) { cfg.queue = left; saveConfig(); pushState(); }
+          }
           if (ev.hook_event_name === 'Stop' || ev.hook_event_name === 'PostToolUse') setTimeout(() => refreshContext(ev.session_id), 300);
+          if (fed) { reply.send(fed); return true; }
           return false;
         },
         onError: (e) => console.error('hook server', e),

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.0
+
+- Your own name for a session, only in Flocklet: Rename in its right-click menu (the menu's name turns into a box;
+  Enter or a click outside keeps it, Esc does not, empty goes back to Claude's). Claude keeps its name: its session
+  files stay read-only. `cfg.names[key]`, applied before boards and grouping, so every view, toast and search shows
+  it; `claudeName` keeps Claude's (the menu shows it, search finds it, "Back to Claude's name" undoes it).
+- Prompts you line up for a session (right-click, Line up prompts; or the line on its card). Next: one goes in each
+  time its turn ends. Waiting: until you send it. Edit, earlier / later, hold / automatic, delete; Ctrl+Enter adds.
+  `src/queue.js` (pure, `cfg.queue`, up to 20 per session, 4000 characters each). On a main-agent `Stop`, Flocklet's
+  hook answers `{ decision: "block", reason }` with the next automatic prompt (Claude Code's documented way for a
+  hook to keep a turn going; Claude shows it as a Stop hook message), and the card stays working (no done toast).
+  Send on a working session puts it first; on one that is not working, it is copied and its chat opens for you to
+  paste (Claude Code has no way in from outside), and once you send it there it drops out by itself
+  (`UserPromptSubmit`). The text never goes to the debug log. The box is part of the card, so the deck, boards, the
+  dock's details and the pet world all have it.
+- Typing in a text box (not only a one-line field) holds re-renders, as typing already did.
+- Dev copy: a queued prompt's Send never touches your clipboard (logged instead).
+
 ## 0.7.2
 
 - Pet world environments: tabs in its toolbar. "All rooms" (first, always every room) and your own, which start

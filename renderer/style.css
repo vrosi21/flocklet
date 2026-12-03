@@ -1031,6 +1031,28 @@ html.carrying .rdel { display: none; }
   background: var(--card-hi); color: var(--text); font-size: 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--line);
 }
 .ctxhead { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 800; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* prompts you line up for a pet */
+.qline { display: flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 4px; padding: 2px 6px 2px 4px; border-radius: 6px; font-size: 11px; color: var(--text-2); background: color-mix(in srgb, var(--pc) 12%, transparent); }
+.qline:hover { background: color-mix(in srgb, var(--pc) 22%, transparent); color: var(--text); }
+.qline .ic, .qline .ic svg { width: 12px; height: 12px; flex: none; }
+.qcount { flex: none; font-weight: 800; }
+.qfirst { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qbox { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--text) 6%, transparent); cursor: default; }
+.pqhead { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+.qlabel { font-size: 11px; font-weight: 800; color: var(--text); }
+.qhint { font-size: 10.5px; color: var(--text-2); }
+.qitem { display: flex; align-items: flex-start; gap: 6px; padding: 5px 6px; border-radius: 6px; background: var(--card-hi); border-left: 2px solid var(--pc); }
+.qitem.hold { border-left-color: var(--text-2); opacity: 0.92; }
+.qtxt { flex: 1; min-width: 0; font-size: 12px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.4em; overflow: hidden; cursor: text; }
+.qitem .qtext { flex: 1; }
+textarea.qtext { width: 100%; min-height: 2.8em; resize: vertical; padding: 5px 8px; border-radius: var(--radius); border: 1px solid var(--field-line); background: var(--field); color: var(--text); font: 12px/1.35 var(--font-body); outline: none; user-select: text; }
+textarea.qtext:focus { border-color: var(--accent); }
+.qbtns { display: flex; flex: none; gap: 1px; }
+.qbtns .ib[disabled] { opacity: 0.3; }
+.qnote { font-size: 11px; color: var(--text); padding: 4px 6px; border-radius: 6px; background: color-mix(in srgb, var(--pc) 16%, transparent); }
+.qbox .btnrow { display: flex; align-items: center; gap: 6px; }
+.qbox .btnrow .spacer { flex: 1; }
+.ctxmenu input.ctxname { width: 100%; margin: 0 0 4px; font-size: 11.5px; font-weight: 800; }
 .ctxi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 6px; text-align: left; color: var(--text); }
 .ctxi:hover, .ctxi:focus-visible { background: var(--hover); outline: none; }
 .ctxic { width: 18px; flex: none; display: grid; place-items: center; color: var(--muted); }

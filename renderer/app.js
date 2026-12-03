@@ -204,7 +204,8 @@ function boardStyle(ui) {
 }
 // ---------- right-click on a session: what you can do with it, in this window's own style ----------
 let ctx = null;
-function closeMenu() { if (ctx) { ctx.remove(); ctx = null; } }
+// commit: a click outside or another window keeps what is typed in the menu (a rename); Esc and its items do not
+function closeMenu(commit) { if (ctx) { const m = ctx; ctx = null; if (commit === true && m.commit) m.commit(); m.remove(); } }
 function sessionMenu(e, c, where) {
   if (VIEW === 'world') where = 'world'; // a card in the pet world, too
   e.preventDefault();
@@ -216,8 +217,21 @@ function sessionMenu(e, c, where) {
   const item = (label, lead, fn) => h('button', { class: 'ctxi', role: 'menuitem', onclick: () => { closeMenu(); fn(); } },
     h('span', { class: 'ctxic' }, lead), h('span', { class: 'ctxt' }, label));
   const boards = [{ id: null, name: 'Main' }, ...(ui.boards || [])].filter((b) => b.id !== here);
+  const head = h('div', { class: 'ctxhead', title: c.claudeName ? `In Claude: ${c.claudeName}` : null }, c.name);
+  // Rename, only in Flocklet: the menu's name turns into a box (Enter or a click outside keeps it, Esc leaves it;
+  // empty goes back to Claude's name).
+  const rename = () => {
+    const save = (v) => { v = v.trim().replace(/\s+/g, ' '); if (v !== c.name) api.sessionName(c.key, v); };
+    const box = h('input', { class: 'text ctxname', 'data-focus': 'ctxname', value: c.name, maxlength: '40', 'aria-label': 'Name, only in Flocklet',
+      placeholder: c.claudeName || c.name,
+      onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') { const v = e.target.value; closeMenu(); save(v); } } });
+    ctx.commit = () => save(box.value);
+    head.replaceWith(box);
+    box.focus();
+    box.select();
+  };
   ctx = h('div', { class: 'ctxmenu', role: 'menu', 'aria-label': c.name },
-    h('div', { class: 'ctxhead' }, c.name),
+    head,
     c.canJump && item('Open in Claude', icon('jump'), () => api.jump(c.hostId)),
     where === 'dock' && item(dockOpen === c.key ? 'Hide the details' : 'Details', icon(dockOpen === c.key ? 'down' : 'up'), () => clickDockPet(c)),
     where === 'world' && item('Details', icon('up'), () => window.worldDetails(c.key)),
@@ -227,6 +241,11 @@ function sessionMenu(e, c, where) {
     item(c.quiet ? 'Turn notifications on' : 'Mute notifications', icon(c.quiet ? 'bell' : 'bellOff'), () => api.quiet(c.key, !c.quiet)),
     // after this click is done: a click outside a pet menu closes it (document listener below)
     where !== 'dock' && item('Pet and colour', icon('brush'), () => setTimeout(() => (where === 'world' ? window.worldPetPick(c) : togglePetMenu(c, where)), 0)),
+    where !== 'dock' && item((c.queue || []).length ? `Prompts (${c.queue.length})` : 'Line up prompts', icon('list'),
+      () => setTimeout(() => (where === 'world' ? window.worldQueue(c) : toggleQueue(c)), 0)),
+    h('button', { class: 'ctxi', role: 'menuitem', title: 'Your own name for it, only here in Flocklet (Claude keeps its name)', onclick: rename },
+      h('span', { class: 'ctxic' }, icon('pencil')), h('span', { class: 'ctxt' }, 'Rename')),
+    c.claudeName && item(`Back to Claude's name: ${c.claudeName}`, icon('back'), () => api.sessionName(c.key, '')),
     h('div', { class: 'ctxsep' }),
     h('div', { class: 'ctxlabel' }, 'Move to'),
     boards.map((b) => item(b.name, b.id ? boardSquare(b) : icon('home'), () => api.board({ op: 'move', id: b.id, items: { keys: [c.key], name: c.name } }))),
@@ -265,9 +284,9 @@ function askDeleteBoard(e, b) {
 // The red trash in a board button's corner (shown on hover).
 const delBtn = (b) => h('span', { class: 'rdel', role: 'button', 'aria-label': `Delete ${b.name}`, title: `Delete ${b.name}`,
   onclick: (e) => askDeleteBoard(e, b) }, icon('trash'));
-document.addEventListener('pointerdown', (e) => { if (ctx && !e.target.closest('.ctxmenu')) closeMenu(); }, true);
+document.addEventListener('pointerdown', (e) => { if (ctx && !e.target.closest('.ctxmenu')) closeMenu(true); }, true);
 document.addEventListener('keydown', (e) => { if (ctx && e.key === 'Escape') { e.stopPropagation(); closeMenu(); } }, true);
-window.addEventListener('blur', closeMenu);
+window.addEventListener('blur', () => closeMenu(true));
 
 // ---------- tooltips in this window's own style (Windows' plain ones only where they would not fit) ----------
 (function tooltips() {
@@ -566,6 +585,91 @@ function foldBadge(it) {
     `${it.hidden} hidden`, it.hiddenWaiting ? ` · ${it.hiddenWaiting} need${it.hiddenWaiting > 1 ? '' : 's'} you` : '');
 }
 
+// ---------- prompts you line up for a pet: auto (one each time a turn ends) and waiting (you send them) ----------
+let qFor = null;           // key of the card whose prompts are open
+let qEdit = null;          // { id, text } of the prompt you are editing
+let qNote = null;          // { key, text }: what Send just did
+let qRefocus = null;       // the new-prompt box to focus once the state shows what you added
+const qDraft = new Map();  // key -> the new prompt you are typing (kept through renders)
+const busyTurn = (c) => c.state === 'working' || c.state === 'waiting'; // a turn is going: it ends with a Stop
+function toggleQueue(c) {
+  qFor = qFor === c.key ? null : c.key;
+  qEdit = null;
+  qNote = null;
+  if (qFor) focusAfterRender = `qnew:${c.key}`;
+  render();
+}
+function addQueued(c, hold) {
+  const text = (qDraft.get(c.key) || '').trim();
+  if (!text) return;
+  api.queue({ op: 'add', key: c.key, text, hold });
+  qDraft.delete(c.key);
+  qNote = null;
+  qRefocus = `qnew:${c.key}`;
+  const box = document.querySelector(`[data-focus="${CSS.escape(`qnew:${c.key}`)}"]`);
+  if (box) { box.value = ''; box.blur(); }
+}
+function sendQueued(c, i) {
+  api.queue({ op: 'send', key: c.key, id: i.id });
+  qNote = { key: c.key, text: busyTurn(c) ? 'Next up: it goes in when this turn ends.'
+    : c.canJump ? 'Copied. Its chat is opening: paste it there (Ctrl+V).' : 'Copied: paste it in its terminal (Ctrl+V).' };
+  render();
+}
+function queueLine(c) {
+  const list = c.queue || [];
+  if (!list.length || qFor === c.key) return null;
+  const auto = list.filter((i) => !i.hold);
+  const first = (auto[0] || list[0]).text.split('\n')[0];
+  return h('button', { class: 'qline', title: 'Your prompts for it: click to see them',
+    onclick: (e) => { e.stopPropagation(); toggleQueue(c); } },
+  icon('list'), h('span', { class: 'qcount' }, auto.length ? `${auto.length} next` : `${list.length} waiting`),
+  h('span', { class: 'qfirst' }, first));
+}
+function queueBox(c) {
+  const list = c.queue || [];
+  const auto = list.filter((i) => !i.hold);
+  const wait = list.filter((i) => i.hold);
+  const quiet = (e) => e.stopPropagation(); // the card under it opens the chat on a click
+  const keys = (e, enter, esc) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enter(e); } else if (e.key === 'Escape') esc(e); };
+  const row = (i, n, of) => {
+    const editing = qEdit && qEdit.id === i.id;
+    return h('div', { class: `qitem${i.hold ? ' hold' : ''}`, 'data-q': i.id },
+      editing
+        ? h('textarea', { class: 'text qtext', 'data-focus': `qedit:${i.id}`, rows: '3', maxlength: '4000', 'aria-label': 'Edit this prompt',
+          oninput: (e) => { qEdit.text = e.target.value; },
+          onkeydown: (e) => keys(e, (ev) => ev.target.blur(), () => { qEdit = null; render(); }),
+          onblur: () => { if (!qEdit || qEdit.id !== i.id) return; const t = qEdit.text; qEdit = null; api.queue({ op: 'edit', key: c.key, id: i.id, text: t }); render(); } },
+        qEdit.text)
+        : h('div', { class: 'qtxt', title: 'Click to edit', onclick: () => { qEdit = { id: i.id, text: i.text }; focusAfterRender = `qedit:${i.id}`; render(); } }, i.text),
+      h('div', { class: 'qbtns' },
+        btn('up', 'Earlier', () => api.queue({ op: 'move', key: c.key, id: i.id, by: -1 }), { class: 'ib small', disabled: n === 0 }),
+        btn('down', 'Later', () => api.queue({ op: 'move', key: c.key, id: i.id, by: 1 }), { class: 'ib small', disabled: n === of - 1 }),
+        i.hold
+          ? btn('bolt', 'Make it automatic: it goes in when a turn ends', () => api.queue({ op: 'hold', key: c.key, id: i.id, on: false }), { class: 'ib small' })
+          : btn('hand', 'Hold it: it waits until you send it', () => api.queue({ op: 'hold', key: c.key, id: i.id, on: true }), { class: 'ib small' }),
+        btn('jump', busyTurn(c) ? 'Send it next: right after this turn' : 'Send: copy it and open the chat to paste it', () => sendQueued(c, i), { class: 'ib small' }),
+        btn('trash', 'Delete this prompt', () => api.queue({ op: 'del', key: c.key, id: i.id }), { class: 'ib small' })));
+  };
+  const section = (label, hint, items) => items.length > 0 && [
+    h('div', { class: 'pqhead' }, h('span', { class: 'qlabel' }, label), h('span', { class: 'qhint' }, hint)),
+    items.map((i, n) => row(i, n, items.length))];
+  const note = qNote && qNote.key === c.key && qNote.text;
+  return h('div', { class: 'qbox', onclick: quiet, oncontextmenu: quiet, onpointerdown: quiet },
+    section('Next', busyTurn(c) ? 'one goes in each time a turn ends' : 'they start when its next turn ends', auto),
+    section('Waiting', 'until you send them', wait),
+    note && h('div', { class: 'qnote', role: 'status' }, note),
+    h('textarea', { class: 'text qtext', 'data-focus': `qnew:${c.key}`, rows: '2', maxlength: '4000', 'aria-label': 'A new prompt',
+      placeholder: list.length ? 'Another prompt… (Ctrl+Enter: next)' : 'A prompt for when this turn ends… (Ctrl+Enter)',
+      oninput: (e) => { qDraft.set(c.key, e.target.value); },
+      onkeydown: (e) => keys(e, () => addQueued(c, false), () => { qFor = null; render(); }) },
+    qDraft.get(c.key) || ''),
+    h('div', { class: 'btnrow' },
+      h('button', { class: 'b primary', title: 'It goes in when a turn ends (Ctrl+Enter)', onclick: () => addQueued(c, false) }, icon('bolt'), 'Next'),
+      h('button', { class: 'b', title: 'It waits until you send it', onclick: () => addQueued(c, true) }, icon('hand'), 'Hold'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'b ghost', onclick: () => { qFor = null; render(); } }, 'Done')));
+}
+
 function card(c, depth = 0, it = null) {
   const el = h('div', { class: `card ${c.state}${depth ? ' child' : ''}${c.pinned ? ' pinned' : ''}${c.canJump ? ' canjump' : ''}`,
     style: `${petColor(c)};--depth:${depth}`, title: c.cwd || '', 'data-k': c.key },
@@ -580,14 +684,16 @@ function card(c, depth = 0, it = null) {
       ctxTag(c),
       c.quiet && h('span', { class: 'quietmark', title: 'Notifications muted for this session' }, icon('bellOff'))),
     statusLine(c),
-    detailLine(c)),
+    detailLine(c),
+    queueLine(c)),
   h('div', { class: 'actions' },
     c.review && btn('hand', `Looked at it? Pet ${c.name}: it rests until its next turn`, () => petIt(c), { class: 'ib pat' }),
     btn('jump', c.canJump ? 'Open this session in Claude' : 'Terminal session (no desktop link)', () => api.jump(c.hostId), { disabled: !c.canJump }),
     c.pinned
       ? btn('pin', 'Pinned: click to unpin', () => api.pin(c.key, false), { class: 'ib on pinned' })
       : [btn('pin', 'Pin: keep this card', () => api.pin(c.key, true), { class: 'ib hoverish' }),
-        btn('close', 'Hide this card until it does something new', () => api.hideCard(c.id))]));
+        btn('close', 'Hide this card until it does something new', () => api.hideCard(c.id))]),
+  qFor === c.key && queueBox(c));
   if (c.canJump) el.addEventListener('click', () => api.jump(c.hostId));
   el.addEventListener('contextmenu', (e) => sessionMenu(e, c, 'deck'));
   return el;
@@ -1180,7 +1286,15 @@ let lastKeys = null; // the cards on this page last time: new ones pop in
 function render() {
   if (holdRender || carryHold) { renderMissed = true; return; }
   if (VIEW === 'carry' || !state) return;
-  if (VIEW === 'world') { applyTheme(state.ui); window.renderWorld(); return; } // world.js
+  if (VIEW === 'world') { // world.js
+    const f = focusAfterRender;
+    focusAfterRender = null;
+    applyTheme(state.ui);
+    window.renderWorld();
+    const el = f && document.querySelector(`[data-focus="${CSS.escape(f)}"]`);
+    if (el) el.focus();
+    return;
+  }
   const { cards, ui, hooks } = state;
   const deck = onDeck(cards);
   const panel = document.getElementById('panel');
@@ -1261,7 +1375,7 @@ function popNew(panel) {
 let focusAfterRender = null;
 let pointerDown = false;
 let renderPending = false;
-const typing = () => { const a = document.activeElement; return a && a.tagName === 'INPUT'; };
+const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
 function scheduleRender() {
   if (pointerDown || typing()) { renderPending = true; return; }
   renderPending = false;
@@ -1279,10 +1393,11 @@ function topActionable() {
 }
 document.addEventListener('keydown', (e) => {
   const c = topActionable();
+  if (e.key === 'Escape' && !typing() && VIEW !== 'world' && qFor) { qFor = null; render(); return; } // the prompts box, focus on a button
   if (typing()) {
     if (e.key === 'Escape') { e.target.blur(); }
     const box = e.target.dataset ? e.target.dataset.focus || '' : '';
-    if (e.key === 'Escape' && (menuFor || petFor || dockOpen)) { menuFor = null; petFor = null; dockOpen = null; render(); }
+    if (e.key === 'Escape' && (menuFor || petFor || dockOpen || qFor)) { menuFor = null; petFor = null; dockOpen = null; qFor = null; render(); }
     if (e.key === 'Enter' && c && (box.startsWith('deny-') || box.startsWith('other-'))) {
       const w = c.waiting;
       const d = draftFor(w.id);
@@ -1461,6 +1576,7 @@ api.onFx((what) => {
 });
 api.onState((s) => {
   state = s;
+  if (qRefocus) { focusAfterRender = qRefocus; qRefocus = null; }
   detectTransitions(s.cards);
   scheduleRender();
 });

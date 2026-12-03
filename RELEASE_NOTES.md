@@ -1,4 +1,3 @@
-- **Environments in the pet world.** Tabs across the top: All rooms, plus your own with just the rooms you pick. A room is the same in every one; where it sits, how big it is and whether it is minimised is each environment's own.
-- **Minimise rooms.** A minimised room is a name bar with its pets shown small, so you still see who needs you.
-- **Everything from the normal view, in the pet world.** Sessions and Settings open at the side (search, pin, mute, pet and colour, every setting). Right-click a room to rename it or give it a style or icon, and make new rooms there.
-- **Fix:** "Pet and colour" in a session's right-click menu now opens instead of closing at once.
+- **Line up prompts for a session.** Right-click it and pick Line up prompts. The ones under Next go in by themselves, one each time its turn ends; Waiting ones stay until you send them. Edit, reorder, hold or delete them; Ctrl+Enter adds one. Claude shows a handed-over prompt as a "Stop hook" message: that is how it looks, nothing went wrong.
+- **Send** a lined-up prompt: a working session gets it right after its turn; one that is not working gets it on your clipboard and its chat opens, so you paste it.
+- **Rename a session, only in Flocklet.** Right-click, Rename. Claude keeps its own name; "Back to Claude's name" undoes it, and search finds either.

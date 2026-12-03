@@ -27,7 +27,10 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back.
 - **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
   so you can see what you still have to look at.
-- **Right-click a session** to open, pin, hide, mute or move it. The sidebar's eye hides every panel but itself.
+- **Line up prompts**: give a session its next prompts. The ones marked Next go in by themselves, one each time a
+  turn ends; Waiting ones stay until you send them.
+- **Right-click a session** to open, pin, hide, mute, rename (only in Flocklet) or move it. The sidebar's eye hides
+  every panel but itself.
 - **A one-minute tour** on first start (reopen it from the tray or Settings).
 
 ## Install
@@ -51,6 +54,9 @@ Everything stays on your computer.
 - Flocklet never reads your Claude login and never contacts Anthropic; its only network traffic is the
   GitHub update check.
 - Answers you give in the panel go back only to the waiting Claude Code session.
+- Prompts you line up stay in Flocklet's settings on your computer. When that session's turn ends, Flocklet's hook
+  hands the next one to it (Claude shows it as a Stop hook message). Flocklet never types into Claude: sending a
+  prompt to a session that is not working copies it for you to paste.
 - If Claude Code is set to skip these hooks (your organisation's policy, or `disableAllHooks` in your settings),
   Flocklet says so in the panel and keeps showing your session list. It never changes or works around that.
 

@@ -271,6 +271,17 @@
     togglePetMenu(c, 'list');
   };
 
+  // A pet's prompts (its menu): under its card, when its pet is out here.
+  window.worldQueue = (c) => {
+    if (!elOf.has(c.key)) return;
+    qFor = c.key;
+    qNote = null;
+    open = c.key;
+    seenBubbles.set(c.key, bubbleSig(c));
+    focusAfterRender = `qnew:${c.key}`;
+    render();
+  };
+
   // ---- environments: tabs ----
   function startRename(e) {
     renaming = { id: e.id, value: e.name };
