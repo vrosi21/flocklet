@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3
+
+- Fix: the pet world could open behind the window you were in, so Flocklet looked minimised. Main hid before the
+  world was on screen, Windows handed the focus to the app behind it, and then refused it to the world. Main now
+  stays up until the world is shown (on top for a moment, so it comes in above everything), and hides after. A world
+  that has not drawn in 4 s is shown anyway; one closed while it loads never hides Main.
+- Fix: quitting or updating with the pet world open logged an error (`Object has been destroyed`).
+
 ## 0.8.2
 
 - Send a message to a working session mid-turn: Send now in its prompt box (Ctrl+Shift+Enter), or Send on a prompt

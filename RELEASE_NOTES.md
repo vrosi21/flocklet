@@ -1,3 +1,2 @@
-- **Send a message while a session works.** Right-click a working session and pick Send a message, then Send now (Ctrl+Shift+Enter). Claude reads it right after its next step, without waiting for the turn to end. You can also Send any prompt you lined up.
-- **Fix:** making a New room in the pet world no longer freezes Main's card until you click it.
-- **Fix:** a prompt you just added shows at once.
+- **Fix:** the pet world opens in front again. It could open behind the window you were in, so Flocklet looked minimised.
+- **Fix:** quitting or updating with the pet world open no longer logs an error.

@@ -964,6 +964,7 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
     if (typeof op.activity === 'string') fc.activity = op.activity; // "Thinking…" makes a working pet think
     pushState();
   }
+  if (op && op.op === 'windows') log('test windows', { main: mainShown(), world: !!worldWin && !worldWin.isDestroyed() && worldWin.isVisible() });
   if (op && op.op === 'size') { // a panel height / width you would set by dragging its edges
     if ('maxHeight' in op) cfg.maxHeight = op.maxHeight == null ? null : Number(op.maxHeight);
     if (op.width) cfg.width = Number(op.width);
@@ -1119,13 +1120,27 @@ function openWorld() {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (ev) => ev.preventDefault());
   w.webContents.on('did-finish-load', () => { if (!w.isDestroyed()) w.webContents.setZoomFactor(Z()); pushState(); });
-  w.once('ready-to-show', () => { if (BG) w.showInactive(); else { w.show(); w.focus(); } });
-  w.on('closed', () => { if (worldWin === w) { worldWin = null; leftWorld(); } });
+  // Main stays up until the world is on screen. Hiding it first handed Windows' focus to the app behind it, and
+  // Windows then refused the world's focus (a background app may not take it): the world opened behind that app
+  // and Flocklet looked minimised. On top for a moment, so it comes in above everything even then.
+  let shown = false;
+  const showWorld = () => {
+    if (shown || w.isDestroyed() || worldWin !== w) return;
+    shown = true;
+    clearTimeout(late);
+    if (BG) w.showInactive();
+    else { w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.focus(); w.setAlwaysOnTop(false); }
+    worldHadMain = mainShown();
+    if (worldHadMain) win.hide();
+    syncBoards(); // board windows hide with Main
+    dlog('world shown', { focused: w.isFocused(), full: w.isFullScreen() });
+  };
+  const late = setTimeout(showWorld, 4000); // no first paint yet: show it anyway
+  w.once('ready-to-show', showWorld);
+  w.on('closed', () => { clearTimeout(late); if (worldWin === w) { worldWin = null; leftWorld(); } });
   w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { view: 'world' } });
   worldWin = w;
-  worldHadMain = mainShown();
-  if (worldHadMain) win.hide();
-  syncBoards(); // board windows hide with Main
+  worldHadMain = false;
   log('world', { open: true });
 }
 function closeWorld() {
@@ -1136,6 +1151,7 @@ function closeWorld() {
   leftWorld();
 }
 function leftWorld() {
+  if (quitting) return; // quitting with the world open: Main and the boards are gone already
   if (worldHadMain && win && !win.isDestroyed()) revealWindow();
   syncBoards();
   pushState();
