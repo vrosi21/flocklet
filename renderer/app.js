@@ -1044,7 +1044,8 @@ function dockView(cards, ui) {
 // The rail sits on one side of the deck (ui.rail); its drawer opens outward beyond it (main sizes the window).
 const openDrawer = (name) => {
   menuFor = null;
-  if (state.ui.panelsHidden) api.set({ panelsHidden: false, drawer: name }); // panels hidden: bring them back with it
+  // only the sidebar is out (panels hidden, or Main minimised): the drawer needs the panel, so it comes back with it
+  if (state.ui.panelsHidden || state.ui.mainHidden) api.set({ panelsHidden: false, mainHidden: false, drawer: name });
   else api.set({ drawer: state.ui.drawer === name ? null : name });
 };
 const unhide = () => { if (state.ui.panelsHidden || state.ui.mainHidden) api.set({ panelsHidden: false, mainHidden: false }); };
@@ -1277,10 +1278,11 @@ function advancedSettings(ui) {
     h('section', null, h('div', { class: 'slabel' }, 'Size'),
       h('div', { class: 'seg' }, ZOOMS.map(([z, name]) =>
         h('button', { class: `segb${(ui.zoom || 1) === z ? ' on' : ''}`, onclick: () => api.set({ zoom: z }) }, name))),
-      h('div', { class: 'btnrow' },
+      // the pet dock sizes itself; the minimised bar has no height to reset (its bottom edge shows the list)
+      !ui.dock && h('div', { class: 'btnrow' },
         h('button', { class: 'b', onclick: () => api.drag('right', 'reset', 0, 0) }, 'Reset width'),
-        h('button', { class: 'b', onclick: () => api.drag('bottom', 'reset', 0, 0) }, 'Automatic height')),
-      h('div', { class: 'hint' }, 'Drag the panel edges to resize; double-click an edge to reset it.')),
+        !ui.collapsed && h('button', { class: 'b', onclick: () => api.drag('bottom', 'reset', 0, 0) }, 'Automatic height')),
+      !ui.dock && h('div', { class: 'hint' }, 'Drag the panel edges to resize; double-click an edge to reset it.')),
     h('section', null, h('div', { class: 'slabel' }, 'Look'), themer(ui)),
     h('section', null, h('div', { class: 'slabel' }, 'Glass'),
       h('div', { class: 'seg' }, GLASS.map((name, i) =>
@@ -1304,6 +1306,7 @@ function renderShell(cards, ui) {
   const bare = !!ui.panelsHidden || !!ui.mainHidden; // only the sidebar
   shell.className = `shell side-${side} dside-${dside}${ui.dock ? ' docked' : ui.collapsed ? ' minimised' : ''}${ui.drawer && !bare ? ' open' : ''}${bare ? ' bare' : ''}`;
   document.body.classList.toggle('docked', !!ui.dock);
+  document.body.classList.toggle('bare', bare); // only the sidebar: no edges to resize
   shell.style.setProperty('--deckw', `${ui.width || 368}px`);
   if (ui.deckHeight != null) shell.style.setProperty('--deckh', `${ui.deckHeight - 24}px`); else shell.style.removeProperty('--deckh');
   const rail = document.getElementById('rail');
@@ -1320,9 +1323,9 @@ function renderShell(cards, ui) {
       onclick: () => api.world({ op: 'open' }) }, icon('fullscreen')),
     railButton('settings', 'gear', 'Settings'),
     btn(bare ? 'eye' : 'eyeOff', bare ? 'Show the panels again' : 'Hide the panels (Main, Sessions / Settings, boards): only this sidebar stays',
-      () => api.set({ panelsHidden: !bare }), { class: `ib small rhide${bare ? ' on' : ''}` }),
+      () => (bare ? unhide() : api.set({ panelsHidden: true })), { class: `ib small rhide${bare ? ' on' : ''}` }), // bare by Main's minimise too
     btn('minimise', 'Minimise everything to the tray (the tray chick or Ctrl+Alt+A brings it back)', () => api.hide(), { class: 'ib small rmin' }),
-    h('div', { class: 'rgrip', id: 'rgrip', title: 'Drag to another side of the panel' }, icon('grip')),
+    !bare && h('div', { class: 'rgrip', id: 'rgrip', title: 'Drag to another side of the panel' }, icon('grip')), // no panel, no side
   ].filter(Boolean));
   popRail(rail);
   const drawer = document.getElementById('drawer');

@@ -748,6 +748,7 @@ ipcMain.on('ui:drag', (e, edge, phase, dx, dy) => {
   if (pane.kind === 'board' && PanelSize.EDGES.includes(edge)) { boardDrag(pane.bw, edge, phase, dx, dy); return; }
   if (pane.kind !== 'main') return;
   if (!win || win.isDestroyed() || !PanelSize.EDGES.includes(edge) || cfg.dock) return; // the dock sizes itself
+  if (cfg.panelsHidden || cfg.mainHidden) return; // only the sidebar is out: no panel to size
   const wa = screen.getDisplayMatching(win.getBounds()).workArea;
   clearTimeout(dragWatchdog);
   if (phase === 'start') {

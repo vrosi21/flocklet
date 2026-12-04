@@ -1,2 +1,3 @@
-- **Fix:** the pet world opens in front again. It could open behind the window you were in, so Flocklet looked minimised.
-- **Fix:** quitting or updating with the pet world open no longer logs an error.
+- **Tidier when minimised.** With only the sidebar out, its drag dots and the resize edges are gone; they had nothing to do there.
+- **Fix:** in that state the eye, Sessions and Settings bring Main back (they did nothing before).
+- **Settings > Size** shows only the buttons that work in your view (none for the pet dock, no height for the minimised bar).

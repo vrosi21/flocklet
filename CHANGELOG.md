@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.4
+
+- Only the sidebar out (Main minimised, or the panels hidden): no grip (there is no panel to move it beside) and no
+  resize edges; main ignores edge drags then too.
+- Fix, in that state: the eye said "Show the panels again" but did nothing after Main's own minimise; it brings Main
+  back now. Sessions and Settings opened a drawer you could not see; they bring Main back with it.
+- Settings > Size offers only what the view can do: the pet dock sizes itself (no Reset width or Automatic height),
+  the minimised bar has no height to reset (its "Automatic height" switched the list instead).
+
 ## 0.8.3
 
 - Fix: the pet world could open behind the window you were in, so Flocklet looked minimised. Main hid before the

@@ -705,7 +705,7 @@ button.mini.pickable:hover { outline: 2px solid color-mix(in srgb, var(--pc) 55%
 /* ---------- pet dock (a taskbar of pets) ---------- */
 /* the pet dock keeps its sidebar (and the Sessions / Settings card) */
 .shell.docked > .panel { width: auto; flex: 1 1 auto; }
-.docked .rz { display: none; }
+.docked .rz, body.bare .rz { display: none; }
 .panel.dock { border-radius: calc(var(--radius-panel) + 4px); }
 .dockbar {
   display: flex; align-items: flex-end; width: max-content;
