@@ -1028,6 +1028,7 @@ html.carrying .rdel { display: none; }
 /* right-click on a session */
 .ctxmenu {
   position: fixed; z-index: 120; min-width: 190px; max-width: 260px; padding: 5px; border-radius: 10px; box-sizing: border-box;
+  max-height: calc(100vh - 12px); overflow-y: auto; /* taller than the window (many boards): it scrolls, nothing cut off */
   background: var(--card-hi); color: var(--text); font-size: 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--line);
 }
 .ctxhead { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 800; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1120,10 +1121,13 @@ textarea.qtext:focus { border-color: var(--accent); }
 html.v-world #shell, html.v-world .rz { display: none; }
 html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--bg); }
 .world { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --room: var(--accent); --gz: 1; }
-.wtools { position: relative; z-index: 2; flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 18px;
+/* above everything on the map (a pet's card is 900, the "no rooms yet" card 5, the side card 30): its drop-downs
+   and the delete question hang over the map and must never be under them */
+.wtools { position: relative; z-index: 950; flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 18px;
   background: var(--card); box-shadow: 0 1px 0 var(--line), var(--float); }
-.wtitle { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; }
-.wtitle .ic, .wtitle .ic svg { width: 16px; height: 16px; color: var(--accent); }
+/* .wbrand, not .wtitle: that is a waiting card's question, which shows in the world too */
+.wbrand { flex: none; display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.wbrand .ic, .wbrand .ic svg { width: 16px; height: 16px; color: var(--accent); }
 .whint { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wtbtn { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 10px; font-weight: 650;
   background: var(--card-hi); color: var(--muted); white-space: nowrap; transition: background 0.12s, color 0.12s; }
@@ -1273,6 +1277,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) { .wsay, .wsay i { animation: none; } .wplane.glide { transition: none; } }
 
 /* pet world environments: tabs; each has the rooms you pick (All rooms: every one), their places, minimised rooms, view */
+.wtabsw { position: relative; flex: 0 1 auto; display: flex; min-width: 0; }
 .wtabs { flex: 0 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
 .wtab { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; font-weight: 650;
   color: var(--muted); background: none; white-space: nowrap; transition: background 0.12s, color 0.12s; }
@@ -1286,7 +1291,13 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .wtx:hover { background: var(--hover-2); color: var(--text); }
 .wtx .ic, .wtx .ic svg { width: 12px; height: 12px; }
 input.wtab.edit { width: 180px; color: var(--text); background: var(--field); border: 1.5px solid var(--accent); outline: none; font: inherit; font-weight: 650; }
-.wtab.ask { gap: 6px; padding: 0 4px 0 12px; color: var(--text); background: color-mix(in srgb, var(--err) 16%, var(--card-hi)); }
+.wtab.asking { background: color-mix(in srgb, var(--err) 16%, var(--card-hi)); box-shadow: inset 0 -2px 0 var(--err); }
+/* deleting a tab asks in a card under the tabs (in the strip it was cut off) */
+.wask { position: absolute; top: calc(100% + 10px); left: 0; z-index: 60; width: max-content; max-width: min(360px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--card);
+  box-shadow: var(--float), 0 0 0 1px color-mix(in srgb, var(--err) 45%, var(--line)); }
+.wasktxt { font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.waskbtns { display: flex; justify-content: flex-end; gap: 6px; }
 .wtbtn.sm { height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
 .wtbtn.danger { background: var(--err); color: var(--ink); }
 .wadd { position: relative; flex: none; }
@@ -1326,7 +1337,11 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 .wsep { flex: none; width: 1px; height: 22px; background: var(--line); }
 .wcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums; background: var(--hover-2); color: var(--text-2); }
-@media (max-width: 1500px) { .wtools .wtbtn:not(.primary) .lbl { display: none; } .wtools .wtbtn:not(.primary):not(.zpct):not(.sq) { padding: 0 9px; } }
+/* too little room (world.js fitBar): c1 the buttons lose their words (they keep their titles), c2 the title its name too */
+.wtools.c1 .wtbtn:not(.primary) .lbl { display: none; }
+.wtools.c1 .wtbtn:not(.primary):not(.zpct):not(.sq) { padding: 0 9px; }
+.wtools.c2 .wtl, .wtools.c2 .wtbtn.primary .kbd, .wtools.c2 .wsep { display: none; }
+.wtools.c2 { gap: 6px; }
 /* a room's menu: style tiles, light / dark, icon */
 .ctxmenu.wroom { width: 300px; max-width: 300px; }
 .wstyles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px 2px 4px; }

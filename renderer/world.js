@@ -48,6 +48,8 @@
   let envId = null; // the environment (tab) you see
   let renaming = null; // { id, value }: a tab you rename (the toolbar is left alone while you type)
   let askDel = null; // the tab whose delete asks first
+  let tabScroll = 0; // how far the tabs are scrolled (the strip is rebuilt every render)
+  let showTab = true; // bring the open tab into sight at the next render (another environment)
   let adding = false; // the "add a room" list is open
   let sideOn = null; // 'sessions' | 'settings': the card at the side
   let roomRenaming = null; // { id, value, focus }: a room's name you edit in its bar
@@ -296,9 +298,19 @@
     if (save && r.value.trim()) api.world({ op: 'envRename', env: r.id, name: r.value });
     window.renderWorld();
   }
+  // The tabs scroll sideways when they do not fit (the wheel scrolls them); asking to delete one is a card under
+  // them, never inside the strip, where it was cut off.
   function tabs(w, all, allIds) {
     const envs = w.envs || [];
-    return h('div', { class: 'wtabs', role: 'tablist', 'aria-label': 'Environments' }, envs.map((e, i) => {
+    const asked = askDel && envs.find((e) => e.id === askDel);
+    const strip = h('div', { class: 'wtabs', role: 'tablist', 'aria-label': 'Environments',
+      onscroll: (ev) => { tabScroll = ev.currentTarget.scrollLeft; },
+      onwheel: (ev) => {
+        const s = ev.currentTarget;
+        if (s.scrollWidth <= s.clientWidth + 1) return;
+        ev.preventDefault();
+        s.scrollLeft += Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+      } }, envs.map((e, i) => {
       const on = e.id === w.env;
       if (renaming && renaming.id === e.id) {
         return h('input', { class: 'wtab edit', value: renaming.value, maxlength: '40', 'aria-label': 'Environment name',
@@ -309,13 +321,8 @@
           },
           onblur: () => endRename(true) });
       }
-      if (askDel === e.id) {
-        return h('span', { class: 'wtab ask' }, `Delete ${e.name}? Its rooms stay.`,
-          h('button', { class: 'wtbtn sm danger', onclick: () => { askDel = null; api.world({ op: 'envDelete', env: e.id }); } }, 'Delete'),
-          h('button', { class: 'wtbtn sm', onclick: () => { askDel = null; window.renderWorld(); } }, 'Keep'));
-      }
       const n = on ? 0 : all.filter((c) => c.state === 'waiting' && e.ids.includes(roomOf(c, allIds))).length;
-      return h('button', { class: `wtab${on ? ' on' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false',
+      return h('button', { class: `wtab${on ? ' on' : ''}${askDel === e.id ? ' asking' : ''}`, role: 'tab', 'aria-selected': on ? 'true' : 'false',
         title: `${e.name}: ${e.ids.length} room${e.ids.length === 1 ? '' : 's'}${i < 9 ? ` (Ctrl+${i + 1})` : ''} · double-click: rename`,
         onclick: () => { if (!on) api.world({ op: 'env', env: e.id }); }, ondblclick: () => startRename(e) },
       h('span', { class: 'wtname' }, e.name),
@@ -327,6 +334,33 @@
     }),
     envs.length < R.MAX_ENVS && h('button', { class: 'wtab new', title: 'A new environment: you pick its rooms', 'aria-label': 'New environment',
       onclick: () => api.world({ op: 'envNew' }) }, icon('plus')));
+    return h('div', { class: 'wtabsw' }, strip,
+      asked && h('div', { class: 'wask', role: 'alertdialog', 'aria-label': `Delete ${asked.name}?` },
+        h('span', { class: 'wasktxt' }, `Delete ${asked.name}? Its rooms stay in the others.`),
+        h('span', { class: 'waskbtns' },
+          h('button', { class: 'wtbtn sm', onclick: () => { askDel = null; window.renderWorld(); } }, 'Keep'),
+          h('button', { class: 'wtbtn sm danger', onclick: () => { askDel = null; api.world({ op: 'envDelete', env: asked.id }); } }, 'Delete'))));
+  }
+  // Too little room for the whole bar: the buttons lose their words first (they keep their titles), then the
+  // title its name and Back its key; the tabs keep what is left and scroll.
+  function fitBar() {
+    const strip = bar.querySelector('.wtabs');
+    bar.classList.remove('c1', 'c2');
+    for (const c of ['c1', 'c2']) {
+      const over = bar.scrollWidth > bar.clientWidth + 1 || (strip && strip.scrollWidth > strip.clientWidth + 1);
+      if (!over) break;
+      bar.classList.add(c);
+    }
+    if (!strip) return;
+    strip.scrollLeft = tabScroll;
+    const t = (askDel || showTab) && strip.querySelector(askDel ? '.wtab.asking' : '.wtab.on');
+    if (t) { // into sight
+      const x = t.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+      if (x < strip.scrollLeft) strip.scrollLeft = x;
+      else if (x + t.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = x + t.offsetWidth - strip.clientWidth;
+    }
+    showTab = false;
+    tabScroll = strip.scrollLeft;
   }
   // The rooms that are not in this environment yet, to add.
   function picks(w, every, all, allIds) {
@@ -347,8 +381,8 @@
   function tools(names, w, all, allIds, every) {
     const env = (w.envs || []).find((e) => e.id === w.env);
     return [
-      h('span', { class: 'wtitle', title: 'Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
-        icon('fullscreen'), 'Pet world'),
+      h('span', { class: 'wbrand', title: 'Pet world. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
+        icon('fullscreen'), h('span', { class: 'wtl' }, 'Pet world')),
       tabs(w, all, allIds),
       env && !env.all && h('div', { class: 'wadd' },
         h('button', { class: `wtbtn${adding ? ' on' : ''}`, title: 'Add a room to this environment', 'aria-expanded': adding ? 'true' : 'false',
@@ -389,6 +423,7 @@
       localRects.clear();
       adding = false;
       askDel = null;
+      showTab = true;
     }
     const names = w.names !== false;
     const every = allRooms(ui);
@@ -410,7 +445,7 @@
     for (const k of [...life.keys()]) if (!live.has(k)) { life.delete(k); deskOf.delete(k); } // the others keep their spot
     const box = map.getBoundingClientRect();
     const typing = renaming && document.activeElement instanceof HTMLInputElement && bar.contains(document.activeElement);
-    if (!typing) bar.replaceChildren(...tools(names, w, all, allIds, every).filter(Boolean)); // replaceChildren would show false as text
+    if (!typing) { bar.replaceChildren(...tools(names, w, all, allIds, every).filter(Boolean)); fitBar(); } // replaceChildren would show false as text
     const focusKey = document.activeElement && document.activeElement.closest && document.activeElement.closest('.wpet') ? document.activeElement.dataset.k : null;
     floors.clear(); // only the floors shown here: pets elsewhere wait
     plane.replaceChildren(...list.map((r) => roomEl(r, all.filter((c) => roomOf(c, allIds) === r.id), names, box, minSet.has(r.id), !!(w.envs || []).find((e) => e.id === w.env && e.all))));
@@ -819,6 +854,7 @@
     // a click on the bare floor or the map closes the card
     if (open && !e.target.closest('.wpop, .wpet, .ctxmenu, .chatwrap')) { open = null; window.renderWorld(); }
     if (adding && !e.target.closest('.wadd')) { adding = false; window.renderWorld(); }
+    if (askDel && !e.target.closest('.wask, .wtab.asking')) { askDel = null; window.renderWorld(); }
   }, true);
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') { zoomKey(e); return; }

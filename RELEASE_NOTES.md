@@ -1,3 +1,4 @@
-- **Tidier when minimised.** With only the sidebar out, its drag dots and the resize edges are gone; they had nothing to do there.
-- **Fix:** in that state the eye, Sessions and Settings bring Main back (they did nothing before).
-- **Settings > Size** shows only the buttons that work in your view (none for the pet dock, no height for the minimised bar).
+- **Fix:** deleting a pet world environment asked in a spot where its Delete button was cut off. It asks in a card under the tabs now.
+- **The pet world's bar fits any window.** Buttons drop their words when it is tight, the tabs scroll with the wheel, and the title no longer gets cut.
+- **Fix:** the add-a-room list could open under the "no rooms yet" card, and tooltips could cover the card a button had just opened.
+- **Fix:** menus taller than the window scroll instead of running off the bottom.

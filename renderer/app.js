@@ -298,6 +298,7 @@ window.addEventListener('blur', () => closeMenu(true));
   const hide = () => { clearTimeout(timer); timer = 0; if (tip) { tip.remove(); tip = null; } target = null; };
   const show = () => {
     if (!target || !target.isConnected || !target.dataset.tip) return;
+    if (target.closest('.asking, [aria-expanded="true"]')) return; // its card is open: the tip would cover it
     tip = h('div', { class: 'tip', role: 'tooltip' }, target.dataset.tip);
     document.body.append(tip);
     const r = target.getBoundingClientRect();

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.5
+
+- Fix: deleting a pet world environment asked inside the tab strip, where the question and its Delete button were
+  cut off. It asks in a card under the tabs now (Keep / Delete; Esc or a click outside keeps it).
+- The pet world's bar fits any window: when it is short of room the buttons drop their words first (their tooltips
+  stay), then the title its name. Tabs that still do not fit scroll with the wheel, keep their place, and the open
+  tab is brought into sight. The "Pet world" title no longer wraps and gets cut.
+- Fix: the bar's drop-downs (add a room, the delete question) could open under the "no rooms yet" card or a pet's
+  card, so their rows could not be clicked. They are on top now.
+- Fix: a button's tooltip no longer comes back over the card it just opened.
+- Fix: a waiting session's question in the pet world took the world title's large bold style (two things shared a
+  class name).
+- Menus taller than the window (a session's or a room's, with many boards) scroll instead of running off the bottom.
+
 ## 0.8.4
 
 - Only the sidebar out (Main minimised, or the panels hidden): no grip (there is no panel to move it beside) and no
