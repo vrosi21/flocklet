@@ -1,11 +1,12 @@
 // Pet world life: where each pet goes, by what its session does (world.js moves them, one frame at a time).
 // Working: to its desk, and types. Thinking: paces in front of its desk. Waiting: steps toward you and jumps.
-// Done: celebrates, then wanders. Idle: wanders and rests. Asleep, out of usage or stopped with an error: stays.
+// Done: celebrates, then wanders. Idle, asleep or out of usage: to its bed, and sleeps (without a bed: wanders and
+// rests). Stopped with an error: stays.
 // Talk: a pet that messages another walks up to it (or to its room's door, for another room), they chat a moment,
 // then it goes back to what it was doing.
 // Pure functions: positions are fractions of a room's floor (x, y = where the pet's feet are); px sizes only keep
-// distances and speeds real. A pet is { room, x, y, tx, ty, speed, mode: 'rest' | 'walk' | 'desk', until,
-// facing: 1 | -1, ps (its last pet state), side }. Shared with the tests, like pets.js.
+// distances and speeds real. A pet is { room, x, y, tx, ty, speed, mode: 'rest' | 'walk' | 'desk' | 'bed', until,
+// facing: 1 | -1, ps (its last pet state), side, toBed }. Shared with the tests, like pets.js.
 (function (root) {
   const WALK = 70; // px per second
   const PACE = 30;
@@ -13,6 +14,8 @@
   const DESK_ROW = 108; // px between desk rows
   const DESK_TOP = 100; // px from the floor's top to the first row (room for a name above the pet)
   const TALK_MS = 2600; // how long they chat
+  const BED_W = 86; // px between beds
+  const BED_ROW = 64; // px between bed rows
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   // Desks in rows along the back wall, one per pet in the room (in a fixed order, so nobody swaps desks).
@@ -29,6 +32,22 @@
       const c = i % perRow;
       const x = w / 2 + (c - (inRow - 1) / 2) * Math.min(DESK_W, (w - 16) / inRow);
       out.push({ x: clamp(x / w, 0.04, 0.96), y: clamp((DESK_TOP + r * gap) / h, 0.05, 0.9) });
+    }
+    return out;
+  }
+  // Beds in rows along the front wall, one per pet (in the same order as the desks); the second row behind the first.
+  function beds(n, w, h) {
+    if (n <= 0) return [];
+    const perRow = Math.max(1, Math.floor((w - 16) / BED_W));
+    const rows = Math.ceil(n / perRow);
+    const gap = rows > 1 ? Math.min(BED_ROW, (h * 0.32) / (rows - 1)) : 0;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const r = Math.floor(i / perRow);
+      const inRow = Math.min(perRow, n - r * perRow);
+      const c = i % perRow;
+      const x = w / 2 + (c - (inRow - 1) / 2) * Math.min(BED_W, (w - 16) / inRow);
+      out.push({ x: clamp(x / w, 0.04, 0.96), y: clamp((h - 16 - r * gap) / h, 0.3, 0.97) });
     }
     return out;
   }
@@ -52,7 +71,7 @@
     return false;
   }
 
-  const go = (p, x, y, speed) => { p.tx = clamp(x, 0.04, 0.96); p.ty = clamp(y, 0.03, 0.97); p.speed = speed; p.mode = 'walk'; };
+  const go = (p, x, y, speed) => { p.tx = clamp(x, 0.04, 0.96); p.ty = clamp(y, 0.03, 0.97); p.speed = speed; p.mode = 'walk'; p.toBed = false; };
   const stay = (p, now, ms) => { p.tx = p.x; p.ty = p.y; p.mode = 'rest'; p.until = now + ms; };
   const near = (a, b, w, h) => Math.hypot((a.x - b.x) * w, (a.y - b.y) * h) < 3;
   const between = (rnd, lo, hi) => lo + rnd() * (hi - lo);
@@ -66,6 +85,7 @@
       if (p.talk.face) p.facing = p.talk.face;
       return;
     }
+    if (p.toBed) { p.toBed = false; p.mode = 'bed'; p.until = Infinity; return; } // tucked in
     if (p.ps === 'working') { p.mode = 'desk'; return; }
     if (p.ps === 'waiting' || p.ps === 'error' || p.ps === 'asleep') { stay(p, now, Infinity); return; }
     if (p.ps === 'thinking') { stay(p, now, between(rnd, 400, 1300)); return; }
@@ -85,8 +105,17 @@
     return best;
   }
 
+  // To bed (it was asleep already when you came in: it is just there).
+  function toBed(p, bed, w, h, first) {
+    if (first) { p.x = p.tx = bed.x; p.y = p.ty = bed.y; p.mode = 'bed'; p.until = Infinity; p.toBed = false; return; }
+    if (p.mode === 'bed' && near(p, bed, w, h)) return;
+    if (p.mode === 'walk' && p.toBed && near({ x: p.tx, y: p.ty }, bed, w, h)) return;
+    go(p, bed.x, bed.y, WALK);
+    p.toBed = true;
+  }
+
   // Each tick (and when its session changes): what the pet does next. Returns 'celebrate' when it just finished.
-  // ctx: { desk: {x, y}, lounge, w, h, others: [{x, y}] }.
+  // ctx: { desk: {x, y}, bed: {x, y}, lounge, w, h, others: [{x, y}] }.
   function think(p, ps, now, ctx, rnd = Math.random) {
     if (p.talk) { // a talk comes first; what changed meanwhile is caught up on after it
       if (now < p.talk.until) return null;
@@ -96,7 +125,8 @@
     const first = p.ps === undefined;
     const changed = p.ps !== ps;
     p.ps = ps;
-    const { desk, w, h } = ctx;
+    const { desk, bed, w, h } = ctx;
+    if (p.mode === 'bed' && ps !== 'idle' && ps !== 'asleep') { p.mode = 'rest'; p.until = 0; } // up: out of bed
     switch (ps) {
       case 'working':
         if (desk && !near(p, desk, w, h) && !(p.mode === 'walk' && near({ x: p.tx, y: p.ty }, desk, w, h))) go(p, desk.x, desk.y, WALK);
@@ -115,9 +145,15 @@
         else if (changed) stay(p, now, Infinity);
         return null;
       case 'error':
-      case 'asleep':
         if (changed) stay(p, now, Infinity);
         return null;
+      case 'asleep':
+        if (bed) toBed(p, bed, w, h, first);
+        else if (changed) stay(p, now, Infinity);
+        return null;
+      case 'idle':
+        if (bed) { toBed(p, bed, w, h, first); return null; }
+      // falls through: no bed, it wanders
       default: // done, idle
         if (changed) {
           stay(p, now, ps === 'done' && !first ? 2600 : between(rnd, 1500, 6000));
@@ -160,7 +196,15 @@
   const MAIL_SVG = '<svg viewBox="0 0 20 14" class="mail-svg" aria-hidden="true"><rect class="m-env" x="1" y="1" width="18" height="12" rx="2"/>' +
     '<path class="m-flap" d="M1.8 2.2l8.2 6L18.2 2.2"/></svg>';
 
-  const api = { WALK, PACE, TALK_MS, desks, lounge, step, arrive, think, wanderSpot, startTalk, talkSpot, doorSpot, DESK_SVG, MAIL_SVG };
+  // A bed, seen from the front: its headboard and pillow behind the pet, a blanket on it. Constant markup only.
+  const BED_SVG = '<svg viewBox="0 0 70 44" class="bed-svg" aria-hidden="true">' +
+    '<rect class="b-head" x="6" y="1" width="58" height="26" rx="9"/>' +
+    '<rect class="b-pillow" x="19" y="9" width="32" height="11" rx="5.5"/>' +
+    '<rect class="b-frame" x="2" y="23" width="66" height="13" rx="4.5"/>' +
+    '<rect class="b-blanket" x="5" y="25" width="60" height="8" rx="3.5"/>' +
+    '<rect class="b-leg" x="7" y="35" width="5" height="7" rx="1.5"/><rect class="b-leg" x="58" y="35" width="5" height="7" rx="1.5"/></svg>';
+
+  const api = { WALK, PACE, TALK_MS, desks, beds, lounge, step, arrive, think, wanderSpot, startTalk, talkSpot, doorSpot, DESK_SVG, BED_SVG, MAIL_SVG };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlockletLife = api;
 })(typeof window !== 'undefined' ? window : this);

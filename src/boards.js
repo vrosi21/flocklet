@@ -79,6 +79,22 @@ function place(cards, { boards = [], sessionBoard = {} } = {}) {
   return cards.map((c) => ({ ...c, board: of(c) }));
 }
 
+// The sessions with no room of their own: not moved by you (nor their parent), and no group or project rule puts
+// them on a board. They are on Main only because nothing else says where (the pet world asks you where they live).
+function unplaced(cards, { boards = [], sessionBoard = {} } = {}) {
+  const ids = new Set(boards.map((b) => b.id));
+  const byHost = new Map(cards.filter((c) => c.hostId).map((c) => [c.hostId, c]));
+  const own = (c) => { const s = sessionBoard[c.key]; return s === 'main' || (s && ids.has(s)); };
+  const rule = (c) => (c.groupId && boards.some((b) => b.groups.includes(c.groupId))) || boards.some((b) => b.projects.includes(folderKey(c.cwd)));
+  const out = new Set();
+  for (const c of cards) {
+    if (own(c) || rule(c)) continue;
+    const p = c.parentHostId && byHost.get(c.parentHostId); // as place(): it follows a parent you moved
+    if (!(p && p.key !== c.key && own(p))) out.add(c.key);
+  }
+  return out;
+}
+
 // Move what you dropped to a board (or Main, target null). items: { keys, project?, group? }.
 // A whole project or group moves as a rule, so its new sessions follow; its cards drop their own moves.
 // Single cards (a session and its children) are moved one by one.
@@ -242,5 +258,5 @@ function showAll(cfg) {
   cfg.hiddenByAll = [];
 }
 
-module.exports = { BOARD_RE, ICONS, DEFAULT_W, MAX_BOARDS, normalizeBoards, normalizeSessionBoard, place, withContent, moveTo, addBoard, removeBoard,
+module.exports = { BOARD_RE, ICONS, DEFAULT_W, MAX_BOARDS, normalizeBoards, normalizeSessionBoard, place, unplaced, withContent, moveTo, addBoard, removeBoard,
   snapTo, snapBest, stuckPos, placeStuck, pushOut, joins, stuckChain, uniqueName, hideAll, restoreHidden, showAll, cleanName };

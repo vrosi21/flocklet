@@ -106,3 +106,36 @@ test('thinking paces left and right in front of its desk', () => {
   assert.ok((first - 0.3) * (p.tx - 0.3) < 0, 'the other side');
   assert.strictEqual(p.speed, L.PACE);
 });
+
+test('beds: one per pet, along the front, apart', () => {
+  const b = L.beds(5, 600, 500);
+  assert.strictEqual(b.length, 5);
+  for (const p of b) assert.ok(p.y > 0.8 && p.x > 0 && p.x < 1);
+  assert.strictEqual(new Set(b.map((p) => p.x.toFixed(3))).size, 5);
+  assert.deepStrictEqual(L.beds(0, 600, 500), []);
+});
+
+test('idle: to its bed, and sleeps there; already asleep when you come in: just there', () => {
+  const bed = { x: 0.8, y: 0.9 };
+  const p = pet({ ps: 'working', mode: 'desk' });
+  L.think(p, 'idle', 1000, ctx({ bed }));
+  assert.deepStrictEqual([p.mode, p.tx, p.ty, p.toBed], ['walk', 0.8, 0.9, true], 'off to bed');
+  for (let i = 0; i < 40 && !L.step(p, 0.5, 600, 500); i++);
+  L.arrive(p, 2000);
+  assert.strictEqual(p.mode, 'bed');
+  L.think(p, 'idle', 9e9, ctx({ bed }));
+  assert.strictEqual(p.mode, 'bed', 'it stays in bed, however long');
+  L.think(p, 'asleep', 9e9, ctx({ bed }));
+  assert.strictEqual(p.mode, 'bed', 'asleep too');
+  L.think(p, 'working', 9e9, ctx({ bed }));
+  assert.deepStrictEqual([p.mode, p.tx, p.ty], ['walk', 0.3, 0.2], 'work: up, to its desk');
+  const q = pet();
+  L.think(q, 'asleep', 0, ctx({ bed }));
+  assert.deepStrictEqual([q.mode, q.x, q.y], ['bed', 0.8, 0.9], 'asleep before you came in: in bed');
+  const moved = { x: 0.2, y: 0.9 };
+  L.think(q, 'asleep', 10, ctx({ bed: moved }));
+  assert.deepStrictEqual([q.mode, q.tx, q.toBed], ['walk', 0.2, true], 'its bed moved: it walks over');
+  const r = pet({ ps: 'error' });
+  L.think(r, 'error', 0, ctx({ bed }));
+  assert.notStrictEqual(r.mode, 'walk', 'an error keeps it where it is');
+});

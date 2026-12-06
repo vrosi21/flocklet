@@ -18,6 +18,7 @@
     dock: '<svg viewBox="0 0 16 16"><rect x="2.5" y="9.5" width="11" height="4" rx="1.5" /><path d="M5 7h.01M8 7h.01M11 7h.01" stroke-width="2.4" /></svg>',
     expand: '<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M2.5 6h11" /></svg>',
     minimise: '<svg viewBox="0 0 16 16"><path d="M4 11.5h8" /></svg>',
+    bed: '<svg viewBox="0 0 16 16"><path d="M2 4v9M14 13v-3.5H2M7 9.5V7h4.5A2.5 2.5 0 0 1 14 9.5" /><circle cx="4.6" cy="7.6" r="1.2" /></svg>',
     sidebar: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="2" /><path d="M6.5 3v10" /></svg>',
     grip: '<svg viewBox="0 0 16 16"><path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" stroke-width="2.4" /></svg>',
     refresh: '<svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.8v2.9h-2.9" /></svg>',

@@ -1,4 +1,4 @@
-- **Fix:** deleting a pet world environment asked in a spot where its Delete button was cut off. It asks in a card under the tabs now.
-- **The pet world's bar fits any window.** Buttons drop their words when it is tight, the tabs scroll with the wheel, and the title no longer gets cut.
-- **Fix:** the add-a-room list could open under the "no rooms yet" card, and tooltips could cover the card a button had just opened.
-- **Fix:** menus taller than the window scroll instead of running off the bottom.
+- **Beds:** idle pets walk to their own bed and sleep there; working pets go back to their desk.
+- **Beds & desks:** a toolbar button to drag anyone's bed or desk where you like.
+- **Rooms in rooms:** drop a room onto another to put it inside. Lay out the rooms inside it side by side, stacked, in a grid, or freely by hand.
+- **New sessions** get a "New" tag in the pet world: click it to say where they live, or drag them there. A session goes back to the room you last put it in.

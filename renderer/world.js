@@ -13,6 +13,10 @@
 // only its place, size and being minimised (a name bar with its pets small) are that environment's own.
 // What the normal view has is here too: Sessions and Settings in a card at the side, a room's menu (right-click:
 // rename, style, icon, more), a new room, a pet's pet and colour.
+// Rooms go in rooms: drag a room by its name onto another (Shift: just move it), or use its menu. A room's floor has
+// its own pets (its hall) and the rooms inside it: side by side, stacked, a grid, or free (drag and resize them).
+// Every pet has a desk and a bed: idle, it sleeps in its bed. "Beds & desks" lets you move them.
+// A new session with no room waits in Main's room with a "New" tag: click it to say where it lives.
 // Loaded after app.js and uses its globals (state, api, VIEW, h, pet, icon, kbd, P, T, petColor, card, emote,
 // sessionMenu, closeMenu, bubbleOf, bubbleSig, seenBubbles, dockWord, WAIT_LABEL, boardSquare, systemDark).
 (function () {
@@ -37,6 +41,11 @@
   const deskOf = new Map(); // session key -> its desk { x, y } (fractions of its room's floor)
   const elOf = new Map(); // session key -> its pet's element (rebuilt every render)
   const deskEls = new Map(); // session key -> its desk's element
+  const bedOf = new Map(); // session key -> its bed { x, y } (fractions of its room's hall)
+  const bedEls = new Map(); // session key -> its bed's element
+  const localSpots = new Map(); // session key -> { room, desk, bed, at }: a desk or bed you just moved, until main sends it back
+  const localHall = new Map(); // room id -> the rect you just gave its hall (free layout), until main sends it back
+  const lays = new Map(); // room id -> its inside as last shown (rooms.js inside): free layout starts from it
   const zOrder = []; // room ids; the one you touched last is on top
   const localRects = new Map(); // room id -> the rect you just gave it, until main sends it back
   let open = null; // the pet whose card shows
@@ -54,12 +63,26 @@
   let sideOn = null; // 'sessions' | 'settings': the card at the side
   let roomRenaming = null; // { id, value, focus }: a room's name you edit in its bar
   let pendingNew = null; // { env, before, at }: a room you just made (named next; in this environment too)
+  let arranging = false; // "Beds & desks": you move them (the pets step back)
+  let placing = null; // the new pet whose "where does it live?" card shows
+  let hideTill = null; // { id, from, until }: a room you just put elsewhere is not drawn where it was until main says so
+  const hint = h('div', { class: 'whint', 'aria-hidden': 'true' }); // what letting go does, beside the pointer
+  hint.hidden = true;
+  root.append(hint);
 
   const allRooms = (ui) => [{ id: 'main', name: 'Main', board: null }, ...(ui.boards || []).map((b) => ({ id: b.id, name: b.name, board: b }))];
   const rooms = (ui) => { const here = (ui.world && ui.world.ids) || ['main']; return allRooms(ui).filter((r) => here.includes(r.id)); }; // this environment's
   const pets = () => state.cards.filter((c) => c.group === 'active');
   const roomOf = (c, ids) => (c.board && ids.has(c.board) ? c.board : 'main');
   const rectOf = (id) => localRects.get(id) || (state.ui.world && state.ui.world.rooms[id]) || { x: 0.02, y: 0.02, w: 0.3, h: 0.3 };
+  const kidMap = () => (state.ui.world && state.ui.world.kids) || {};
+  const kidsOf = (id) => kidMap()[id] || [];
+  const parentOf = (id) => { for (const [p, l] of Object.entries(kidMap())) if (l.includes(id)) return p; return null; };
+  const layoutOf = (id) => ((state.ui.world && state.ui.world.layout) || {})[id] || 'row';
+  const subtree = (id) => [id, ...kidsOf(id).flatMap(subtree)];
+  const spotOf = (key) => localSpots.get(key) || ((state.ui.world && state.ui.world.spots) || {})[key];
+  // The world as shown: with what you just moved, before main sends it back.
+  const viewNow = (w) => ({ ...w, rooms: { ...(w.rooms || {}), ...Object.fromEntries(localRects) }, hall: { ...(w.hall || {}), ...Object.fromEntries(localHall) } });
   const hash = (s) => { let x = 2166136261; for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619); return x >>> 0; };
 
   // A new pet's spot: near the middle of the floor, with room around it (a fine grid of points: far enough from
@@ -108,10 +131,14 @@
       oncontextmenu: (e) => sessionMenu(e, c, 'world') },
     names && h('span', { class: 'wname' }, c.name),
     h('span', { class: 'wbody' },
+      c.newcomer && h('button', { class: `wnew${placing === c.key ? ' on' : ''}`, title: 'New here: where does it live?', 'aria-label': `${c.name} is new: where does it live?`,
+        'aria-expanded': placing === c.key ? 'true' : 'false',
+        onclick: (e) => { e.stopPropagation(); placing = placing === c.key ? null : c.key; open = null; window.renderWorld(); } }, 'New'),
       c.review ? patBtn(c) : unseen && h('span', { class: `bubble ${c.limited ? 'limited' : c.state}` }, b),
       h('span', { class: 'dinfo', 'aria-hidden': 'true', title: on ? 'Hide the details' : 'Details',
         onclick: (e) => { e.stopPropagation(); details(c.key); } }, icon(on ? 'down' : 'up')),
-      pet(c.pet, P.petState(c), { 'data-key': c.key }),
+      pet(c.pet, p.mode === 'bed' ? 'asleep' : P.petState(c), { 'data-key': c.key }),
+      h('span', { class: 'wblanket', 'aria-hidden': 'true' }), // over it, in its bed
       sayEl(p, Date.now()),
       kids > 0 && h('span', { class: 'wkids', 'aria-hidden': 'true' },
         Array.from({ length: Math.min(3, kids) }, (_, i) => h('span', { class: 'wkid', style: `--i:${i}` }, pet(c.pet, 'working'))),
@@ -119,7 +146,7 @@
     h('span', { class: `dbar ${c.limited ? 'limited' : c.state}` }));
   }
   // its classes from what it does: walking (and which way), pacing, at its desk, its pet state
-  const looks = (p) => `s-${p.ps || 'idle'}${p.mode === 'walk' ? ' walking' : ''}${p.mode === 'walk' && p.speed < L.WALK ? ' pace' : ''}${p.facing < 0 ? ' left' : ''}${p.mode === 'desk' ? ' atdesk' : ''}`;
+  const looks = (p) => `s-${p.ps || 'idle'}${p.mode === 'walk' ? ' walking' : ''}${p.mode === 'walk' && p.speed < L.WALK ? ' pace' : ''}${p.facing < 0 ? ' left' : ''}${p.mode === 'desk' ? ' atdesk' : ''}${p.mode === 'bed' ? ' inbed' : ''}`;
 
   const square = (r) => (r.board ? boardSquare(r.board) : h('span', { class: 'bsq home' }, icon('home')));
   const minimise = (id, on) => api.world({ op: 'min', env: envId, room: id, on });
@@ -131,11 +158,21 @@
       onclick: () => (c.canJump ? tap(c) : minimise(r.id, false)), oncontextmenu: (e) => sessionMenu(e, c, 'world') }, pet(c.pet, P.petState(c)))),
     mine.length > 8 && h('span', { class: 'rminin' }, `+${mine.length - 8}`));
   }
-  function roomEl(r, mine, names, box, min, all) {
-    const rect = rectOf(r.id);
+  const HEAD = 38; // a room's name bar, px (a room inside a room: KID_HEAD)
+  const KID_HEAD = 32;
+  const posOf = (r) => `left:${pct(r.x)};top:${pct(r.y)};width:${pct(r.w)};height:${pct(r.h)}`;
+  // A room: its name bar, then its floor: its hall (its own pets, their desks and beds) and the rooms inside it.
+  // o: what every room needs ({ all, names, minSet, allEnv, byId, w, allIds }); rect: where it is (on the map, or
+  // in the floor of the room it is in); size: its px on the map at 100 %; depth: how deep inside rooms it is.
+  function roomEl(r, o, depth, rect, size) {
+    const mine = o.all.filter((c) => roomOf(c, o.allIds) === r.id);
+    const min = o.minSet.has(r.id);
+    const all = o.allEnv;
+    const kidIds = ((o.w.kids || {})[r.id] || []).filter((id) => !(hideTill && hideTill.id === id && hideTill.from === r.id) && o.byId.has(id));
     const t = r.board && r.board.theme; // its board's style (Main's room has the window's own)
     const waiting = mine.filter((c) => c.state === 'waiting').length;
-    const head = h('header', { class: 'rhead', title: `${r.name}: drag to move this room · double-click: ${min ? 'open it' : 'minimise it'}`,
+    const fresh = mine.filter((c) => c.newcomer).length;
+    const head = h('header', { class: 'rhead', title: `${r.name}: drag to move this room${depth ? '' : ', or onto another room to put it inside'} · double-click: ${min ? 'open it' : 'minimise it'}`,
       ondblclick: (e) => { if (!e.target.closest('.rbtn')) minimise(r.id, !min); } },
     square(r),
     roomRenaming && roomRenaming.id === r.id
@@ -147,26 +184,42 @@
         },
         onblur: () => endRoomRename(true) })
       : h('span', { class: 'rname' }, r.name),
+    fresh > 0 && h('span', { class: 'rnew', title: `${fresh} new: click its "New" tag to say where it lives` }, `${fresh} new`),
     waiting > 0 && h('span', { class: 'rwait', title: `${waiting} need${waiting > 1 ? '' : 's'} you` }, String(waiting)),
     h('span', { class: 'rcount', title: `${mine.length} session${mine.length === 1 ? '' : 's'}` }, String(mine.length)),
-    h('button', { class: 'rbtn', title: 'More: rename, style, icon…', 'aria-label': `${r.name}: more`, onclick: (e) => roomMenu(e, r, min, all) }, icon('more')),
+    h('button', { class: 'rbtn', title: 'More: rename, rooms inside, style, icon…', 'aria-label': `${r.name}: more`, onclick: (e) => roomMenu(e, r, min, all) }, icon('more')),
     h('button', { class: 'rbtn', title: min ? 'Open this room' : 'Minimise this room (here only)', 'aria-label': min ? `Open ${r.name}` : `Minimise ${r.name}`,
       onclick: () => minimise(r.id, !min) }, icon(min ? 'expand' : 'minimise')),
-    !all && h('button', { class: 'rbtn', title: 'Take this room out of this environment (it stays in the others)', 'aria-label': `Take ${r.name} out`,
+    !all && depth === 0 && h('button', { class: 'rbtn', title: 'Take this room out of this environment (it stays in the others)', 'aria-label': `Take ${r.name} out`,
       onclick: () => api.world({ op: 'envRemove', env: envId, room: r.id }) }, icon('close')));
     const look = t ? { 'data-palette': t.palette, 'data-look': t.look, 'data-mode': T.resolveMode(t, systemDark()) } : {};
     const menu = (e) => roomMenu(e, r, min, all);
-    if (min) {
-      return h('section', { class: `room min${r.board ? '' : ' home'}`, 'data-room': r.id, ...look, oncontextmenu: menu,
-        style: `left:${pct(rect.x)};top:${pct(rect.y)};width:min(${pct(rect.w)}, 320px);z-index:${1 + zOrder.indexOf(r.id)}` }, head, minis(r, mine));
+    const cls = `room${r.board ? '' : ' home'}${depth ? ' kid' : ''}`;
+    const z = depth ? 5 : 1 + zOrder.indexOf(r.id);
+    const attrs = { 'data-room': r.id, 'data-depth': String(depth), ...look, oncontextmenu: menu };
+    if (min) { // its pets, and those of the rooms inside it, small
+      const every = subtree(r.id).flatMap((id) => o.all.filter((c) => roomOf(c, o.allIds) === id));
+      const where = depth ? `left:${pct(rect.x)};top:${pct(rect.y)};width:${pct(rect.w)};max-height:${pct(rect.h)}` : `left:${pct(rect.x)};top:${pct(rect.y)};width:min(${pct(rect.w)}, 320px)`;
+      return h('section', { class: `${cls} min`, ...attrs, style: `${where};z-index:${z}` }, head, minis(r, every));
     }
-    const w = Math.max(1, rect.w * box.width);
-    const fh = Math.max(1, rect.h * box.height - 38); // the floor, below the room's name
+    const bw = Math.max(1, size.w);
+    const bh = Math.max(1, size.h - (depth ? KID_HEAD : HEAD));
+    const lay = R.inside(viewNow(o.w), r.id, mine.length);
+    lays.set(r.id, lay);
+    const hall = kidIds.length ? lay.hall : { x: 0, y: 0, w: 1, h: 1 };
+    const w = Math.max(1, hall.w * bw);
+    const fh = Math.max(1, hall.h * bh); // its hall's floor
     const aspect = w / fh;
-    // a desk for every pet here, in a fixed order (by session), so nobody swaps desks when one leaves its own
+    // a desk and a bed for every pet here, in a fixed order (by session), so nobody swaps them; the ones you moved stay
     const byKey = [...mine].sort((a, b) => (a.key < b.key ? -1 : 1));
     const dl = L.desks(byKey.length, w, fh);
-    byKey.forEach((c, i) => deskOf.set(c.key, dl[i]));
+    const bl = L.beds(byKey.length, w, fh);
+    byKey.forEach((c, i) => {
+      const s = spotOf(c.key);
+      const own = s && s.room === r.id;
+      deskOf.set(c.key, (own && s.desk) || dl[i]);
+      bedOf.set(c.key, (own && s.bed) || bl[i]);
+    });
     floors.set(r.id, { w, h: fh, lounge: L.lounge(dl, fh) });
     const now = Date.now();
     const taken = [...life.values()].filter((p) => p.room === r.id);
@@ -178,17 +231,34 @@
         life.set(c.key, p);
         taken.push(p);
       }
-      return petEl(c, p, names);
+      return petEl(c, p, o.names);
     });
-    const deskKids = byKey.map((c) => {
+    const tag = (c, what) => arranging && h('span', { class: 'wfname' }, c.name);
+    const furniture = byKey.flatMap((c) => {
       const d = deskOf.get(c.key);
-      return h('span', { class: `wdesk${deskOn(c.key) ? ' on' : ''}`, 'data-desk': c.key, style: `left:${pct(d.x)};top:${pct(d.y)};z-index:${zOf(d) + 1}` });
+      const b = bedOf.get(c.key);
+      const p = life.get(c.key);
+      return [
+        h('span', { class: `wdesk${deskOn(c.key) ? ' on' : ''}`, 'data-desk': c.key, style: `${petColor(c)};left:${pct(d.x)};top:${pct(d.y)};z-index:${zOf(d) + 1}`,
+          title: arranging ? `${c.name}'s desk · drag to move it` : null }, tag(c, 'desk')),
+        h('span', { class: `wbed${p && p.mode === 'bed' ? ' on' : ''}`, 'data-bed': c.key, style: `${petColor(c)};left:${pct(b.x)};top:${pct(b.y)};z-index:${zOf(b) - 2}`,
+          title: arranging ? `${c.name}'s bed · drag to move it` : null }, tag(c, 'bed')),
+      ];
     });
-    return h('section', { class: `room${r.board ? '' : ' home'}`, 'data-room': r.id, ...look, oncontextmenu: menu,
-      style: `left:${pct(rect.x)};top:${pct(rect.y)};width:${pct(rect.w)};height:${pct(rect.h)};z-index:${1 + zOrder.indexOf(r.id)}` },
-    head,
-    h('div', { class: 'rfloor' }, kids.length ? [...deskKids, ...kids] : h('span', { class: 'rempty' }, 'No one here. Drag a pet in.')),
-    h('span', { class: 'rgrow', title: 'Drag to resize this room' }));
+    const free = kidIds.length > 0 && lay.layout === 'free';
+    const floor = h('div', { class: `rfloor${kidIds.length ? ' hall' : ''}`, 'data-floor': r.id, style: kidIds.length ? posOf(hall) : null },
+      kids.length ? [...furniture, ...kids] : h('span', { class: 'rempty' }, 'No one here. Drag a pet in.'),
+      free && h('span', { class: 'rhallgrip', title: `${r.name}'s own floor: drag to move it` }, 'Hall'),
+      free && h('span', { class: 'rgrow rhallgrow', title: 'Drag to resize this room\'s own floor' }));
+    const inner = kidIds.map((id) => {
+      const cell = lay.cells[id];
+      return roomEl(o.byId.get(id), o, depth + 1, cell, { w: bw * cell.w, h: bh * cell.h });
+    });
+    const grow = depth === 0 || layoutOf(parentOf(r.id)) === 'free';
+    return h('section', { class: cls, ...attrs, style: `${posOf(rect)};z-index:${z}` },
+      head,
+      h('div', { class: 'rbody' }, floor, ...inner),
+      grow && h('span', { class: 'rgrow', title: 'Drag to resize this room' }));
   }
 
   // ---- a room's menu (right-click it, or its ⋯): rename, minimise, style, icon, more ----
@@ -201,11 +271,23 @@
     const setStyle = (theme) => { closeMenu(); if (b) api.board({ op: 'theme', id: b.id, theme }); else api.set({ theme }); }; // Main's room: Main's style
     const item = (label, lead, fn) => h('button', { class: 'ctxi', role: 'menuitem', onclick: () => { closeMenu(); fn(); } },
       h('span', { class: 'ctxic' }, lead), h('span', { class: 'ctxt' }, label));
+    const inner = kidsOf(r.id).length > 0;
+    const up = parentOf(r.id);
+    const homes = rooms(state.ui).filter((x) => x.id !== up && R.canNest(kidMap(), r.id, x.id)); // rooms it can go into
     ctx = h('div', { class: 'ctxmenu wroom', role: 'menu', 'aria-label': r.name },
       h('div', { class: 'ctxhead' }, r.name),
       b && item('Rename', icon('pencil'), () => { roomRenaming = { id: r.id, value: r.name, focus: true }; window.renderWorld(); }),
       item(min ? 'Open it' : 'Minimise it (in this environment)', icon(min ? 'expand' : 'minimise'), () => minimise(r.id, !min)),
       !all && item('Take it out of this environment', icon('close'), () => api.world({ op: 'envRemove', env: envId, room: r.id })),
+      h('div', { class: 'ctxsep' }),
+      inner && h('div', { class: 'ctxlabel' }, 'The rooms inside it'),
+      inner && h('div', { class: 'seg wlays' }, LAYS.map(([id, name, tip]) => h('button', { class: `segb${layoutOf(r.id) === id ? ' on' : ''}`, title: tip,
+        onclick: () => { closeMenu(); setLayout(r.id, id); } }, name))),
+      homes.length > 0 && h('div', { class: 'ctxlabel' }, 'Put it inside'),
+      homes.length > 0 && h('div', { class: 'wnestl' }, homes.map((x) => h('button', { class: 'wnestb', title: `Put ${r.name} inside ${x.name}`,
+        onclick: () => { closeMenu(); api.world({ op: 'nest', env: envId, room: r.id, into: x.id }); } }, square(x), h('span', { class: 'wnestn' }, x.name)))),
+      up && item('Take it out, onto the map', icon('up'), () => api.world({ op: 'nest', env: envId, room: r.id, into: null })),
+      item('Desks and beds back in rows', icon('bed'), () => api.world({ op: 'spotsReset', room: r.id })),
       h('div', { class: 'ctxsep' }),
       h('div', { class: 'ctxlabel' }, b ? 'Style' : "Style (Main's)"),
       h('div', { class: 'wstyles' }, T.PRESETS.map((pr) => h('button', { class: `wstyle${t.palette === pr.palette && t.look === pr.look ? ' on' : ''}`,
@@ -222,6 +304,15 @@
     const rr = ctx.getBoundingClientRect();
     ctx.style.left = `${Math.max(6, Math.min(e.clientX, innerWidth - rr.width - 6))}px`;
     ctx.style.top = `${Math.max(6, Math.min(e.clientY, innerHeight - rr.height - 6))}px`;
+  }
+  // How a room lays out the rooms inside it. Free starts from where they are now.
+  const LAYS = [['row', 'Side by side', 'Side by side along the back, its own pets in front'], ['column', 'Stacked', 'Stacked on the left, its own pets on the right'],
+    ['grid', 'Grid', 'In a grid, its own pets in front'], ['free', 'Free', 'Where you put them: drag them by their name, resize them by their corner']];
+  function setLayout(id, layout) {
+    const op = { op: 'layout', env: envId, room: id, layout };
+    const l = lays.get(id);
+    if (layout === 'free' && l) { op.rects = l.cells; op.hall = l.hall; }
+    api.world(op);
   }
   function endRoomRename(save) {
     const r = roomRenaming;
@@ -399,6 +490,9 @@
       h('button', { class: `wtbtn names${names ? ' on' : ''}`, 'aria-pressed': names ? 'true' : 'false',
         title: names ? 'Hide the names above the pets' : 'Show the names above the pets',
         onclick: () => api.world({ op: 'names', on: !names }) }, icon('tag'), lbl(names ? 'Names on' : 'Names off')),
+      h('button', { class: `wtbtn${arranging ? ' on' : ''}`, 'aria-pressed': arranging ? 'true' : 'false',
+        title: arranging ? 'Done moving beds and desks (Esc)' : 'Beds & desks: drag them where you like (idle pets sleep in their beds)',
+        onclick: () => { arranging = !arranging; open = null; placing = null; window.renderWorld(); } }, icon('bed'), lbl(arranging ? 'Done' : 'Beds & desks')),
       h('span', { class: 'wsep' }),
       h('button', { class: 'wtbtn', title: 'A new room (a new board): name it in its bar', onclick: newRoom }, icon('plus'), lbl('New room')),
       h('button', { class: `wtbtn${sideOn === 'sessions' ? ' on' : ''}`, title: 'Sessions: search, groups, pin, mute, pet and colour',
@@ -431,25 +525,39 @@
     const allIds = new Set(every.map((r) => r.id)); // where a session is: its board, whether or not it is here
     const list = rooms(ui);
     const ids = new Set(list.map((r) => r.id));
+    const byId = new Map(list.map((r) => [r.id, r]));
     const minSet = new Set(w.min || []);
+    const kids = w.kids || {};
+    if (hideTill && (Date.now() > hideTill.until || (hideTill.from === null ? !(w.top || []).includes(hideTill.id) : !(kids[hideTill.from] || []).includes(hideTill.id)))) hideTill = null;
+    const top = (w.top || list.map((r) => r.id)).filter((id) => byId.has(id) && !(hideTill && hideTill.id === id && hideTill.from === null));
     for (const r of every) if (!zOrder.includes(r.id)) zOrder.push(r.id);
     for (let i = zOrder.length - 1; i >= 0; i--) if (!allIds.has(zOrder[i])) zOrder.splice(i, 1);
-    for (const [id, rect] of localRects) {
-      const saved = w.rooms && w.rooms[id];
-      if (!ids.has(id) || (saved && ['x', 'y', 'w', 'h'].every((k) => Math.abs(saved[k] - rect[k]) < 1e-4))) localRects.delete(id);
+    const same = (a, b) => (!a && !b) || (!!a && !!b && ['x', 'y', 'w', 'h'].every((k) => a[k] === undefined || Math.abs(a[k] - b[k]) < 1e-4));
+    for (const [id, rect] of localRects) if (!ids.has(id) || same((w.rooms || {})[id], rect)) localRects.delete(id);
+    for (const [id, rect] of localHall) if (!ids.has(id) || same((w.hall || {})[id], rect)) localHall.delete(id);
+    for (const [k, sp] of localSpots) {
+      const saved = (w.spots || {})[k];
+      if (Date.now() - sp.at > 4000 || (saved && saved.room === sp.room && same(saved.desk, sp.desk) && same(saved.bed, sp.bed))) localSpots.delete(k);
     }
+    const shown = new Set(); // the rooms whose floor you see: here, and neither it nor a room it is in minimised
+    const walk = (id) => { if (minSet.has(id)) return; shown.add(id); for (const k of kids[id] || []) walk(k); };
+    top.forEach(walk);
     const all = pets();
-    const seen = (c) => { const r = roomOf(c, allIds); return ids.has(r) && !minSet.has(r); }; // its pet is out on a floor here
+    const seen = (c) => shown.has(roomOf(c, allIds)); // its pet is out on a floor here
     if (open && !all.some((c) => c.key === open && seen(c))) open = null;
+    if (placing && !all.some((c) => c.key === placing && c.newcomer && seen(c))) placing = null;
     const live = new Set(all.map((c) => c.key));
-    for (const k of [...life.keys()]) if (!live.has(k)) { life.delete(k); deskOf.delete(k); } // the others keep their spot
+    for (const k of [...life.keys()]) if (!live.has(k)) { life.delete(k); deskOf.delete(k); bedOf.delete(k); } // the others keep their spot
     const box = map.getBoundingClientRect();
     const typing = renaming && document.activeElement instanceof HTMLInputElement && bar.contains(document.activeElement);
     if (!typing) { bar.replaceChildren(...tools(names, w, all, allIds, every).filter(Boolean)); fitBar(); } // replaceChildren would show false as text
+    root.classList.toggle('arranging', arranging);
     const focusKey = document.activeElement && document.activeElement.closest && document.activeElement.closest('.wpet') ? document.activeElement.dataset.k : null;
     floors.clear(); // only the floors shown here: pets elsewhere wait
-    plane.replaceChildren(...list.map((r) => roomEl(r, all.filter((c) => roomOf(c, allIds) === r.id), names, box, minSet.has(r.id), !!(w.envs || []).find((e) => e.id === w.env && e.all))));
-    map.replaceChildren(plane, ...[popEl(all), emptyEl(w, every, all, allIds)].filter(Boolean));
+    lays.clear();
+    const o = { all, names, minSet, allEnv: !!(w.envs || []).find((e) => e.id === w.env && e.all), byId, w, allIds };
+    plane.replaceChildren(...top.map((id) => { const rect = rectOf(id); return roomEl(byId.get(id), o, 0, rect, { w: rect.w * box.width, h: rect.h * box.height }); }));
+    map.replaceChildren(plane, ...[popEl(all), placeEl(all, every), emptyEl(w, every, all, allIds)].filter(Boolean));
     if (roomRenaming && roomRenaming.focus) {
       const el = plane.querySelector('input.redit');
       if (el) { roomRenaming.focus = false; el.focus(); el.select(); }
@@ -458,10 +566,15 @@
     if (focusKey) { const el = map.querySelector(`.wpet[data-k="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
     elOf.clear();
     deskEls.clear();
+    bedEls.clear();
     for (const el of map.querySelectorAll('.wpet[data-k]')) elOf.set(el.dataset.k, el);
     for (const el of map.querySelectorAll('.wdesk[data-desk]')) {
-      el.innerHTML = L.DESK_SVG; // constant markup only
+      el.insertAdjacentHTML('afterbegin', L.DESK_SVG); // constant markup only
       deskEls.set(el.dataset.desk, el);
+    }
+    for (const el of map.querySelectorAll('.wbed[data-bed]')) {
+      el.insertAdjacentHTML('afterbegin', L.BED_SVG); // constant markup only
+      bedEls.set(el.dataset.bed, el);
     }
     applyCam(false);
     talks();
@@ -479,12 +592,17 @@
       const keep = [...el.classList].filter((k) => !/^s-|^(walking|pace|left|atdesk)$/.test(k));
       el.className = `${keep.join(' ')} ${looks(p)}`;
       const body = el.querySelector(':scope > .wbody');
+      const pe = body && body.querySelector(':scope > .pet');
+      const look = p.mode === 'bed' ? 'asleep' : p.ps; // in its bed it sleeps (idle too)
+      if (pe && look && pe.dataset.s !== look) pe.dataset.s = look;
       const was = body && body.querySelector(':scope > .wsay');
       const say = sayOf(p, Date.now());
       if (body && (was ? was.dataset.say : null) !== say) { if (was) was.remove(); if (say) body.append(sayEl(p, Date.now())); }
     }
     const d = deskEls.get(key);
     if (d) d.classList.toggle('on', deskOn(key));
+    const b = bedEls.get(key);
+    if (b) b.classList.toggle('on', p.mode === 'bed');
   }
   let raf = 0;
   let last = 0;
@@ -512,7 +630,7 @@
       const f = p && floors.get(p.room);
       if (!f) continue;
       const others = [...life].filter(([k, o]) => k !== c.key && o.room === p.room).map(([, o]) => ({ x: o.tx, y: o.ty }));
-      const ev = L.think(p, P.petState(c), now, { desk: deskOf.get(c.key), lounge: f.lounge, w: f.w, h: f.h, others });
+      const ev = L.think(p, P.petState(c), now, { desk: deskOf.get(c.key), bed: bedOf.get(c.key), lounge: f.lounge, w: f.w, h: f.h, others });
       if (ev === 'celebrate' && state.ui.emotes !== false && !still()) {
         emote(c.key, 'twirl');
         setTimeout(() => emote(c.key, 'sparkle'), 1300);
@@ -534,10 +652,13 @@
     const say = sayOf(p, now);
     return say && h('span', { class: `wsay${say === 'reply' ? ' reply' : ''}`, 'data-say': say, 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
   }
-  const centerOf = (id) => { const r = rectOf(id); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; };
+  const centerOf = (id) => { // on the screen (a room inside a room has no place of its own on the map)
+    const el = map.querySelector(`.room[data-room="${CSS.escape(id)}"]`);
+    const r = el && el.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: 0, y: 0 };
+  };
   function talks() {
     const now = Date.now();
-    const box = map.getBoundingClientRect();
     for (const t of state.talks || []) {
       if (seenTalks.has(t.id)) continue;
       if (t.at < openedAt - 8000) { seenTalks.add(t.id); continue; } // before you came in
@@ -553,8 +674,8 @@
       } else { // another room: to the door that faces it; a letter flies over from there
         const a = centerOf(p.room);
         const b = centerOf(q.room);
-        const dx = (b.x - a.x) * box.width;
-        L.startTalk(p, L.doorSpot(p, dx, (b.y - a.y) * box.height), now, dx >= 0 ? 1 : -1, t.to);
+        const dx = b.x - a.x;
+        L.startTalk(p, L.doorSpot(p, dx, b.y - a.y), now, dx >= 0 ? 1 : -1, t.to);
         p.talk.far = true;
       }
     }
@@ -628,7 +749,8 @@
   }
   const zoomBy = (k, sx, sy) => zoomTo(cam.z * k, sx, sy);
   function fitAll() {
-    cam = R.fit(Object.fromEntries(rooms(state.ui).map((r) => [r.id, rectOf(r.id)])));
+    const top = (state.ui.world && state.ui.world.top) || rooms(state.ui).map((r) => r.id);
+    cam = R.fit(Object.fromEntries(top.map((id) => [id, rectOf(id)])));
     applyCam(true, true);
   }
   map.addEventListener('wheel', (e) => {
@@ -669,21 +791,41 @@
   function popEl(all) {
     const c = open && all.find((x) => x.key === open);
     if (!c) return null;
-    return h('div', { class: 'wpop', role: 'dialog', 'aria-label': c.name }, withPetMenu(card(c, 0), c, 0, 'deck'));
+    return h('div', { class: 'wpop', role: 'dialog', 'aria-label': c.name, 'data-for': c.key }, withPetMenu(card(c, 0), c, 0, 'deck'));
+  }
+  // A new pet: where does it live? Its room is kept: it goes back there every time it comes back.
+  function placeEl(all, every) {
+    const c = placing && all.find((x) => x.key === placing && x.newcomer);
+    if (!c) return null;
+    return h('div', { class: 'wpop wplace', role: 'dialog', 'aria-label': `Where does ${c.name} live?`, 'data-for': c.key },
+      h('div', { class: 'wplacet' }, `Where does ${c.name} live?`),
+      h('p', { class: 'wplacep' }, 'It goes back there every time it comes back. You can also drag it into a room.'),
+      h('div', { class: 'wplacel' }, every.map((r) => h('button', { class: 'wpick', onclick: () => settle(c, r.id) },
+        square(r), h('span', { class: 'wpname' }, r.id === 'main' ? 'Main: it stays here' : r.name)))));
+  }
+  function settle(c, to) {
+    placing = null;
+    api.board({ op: 'move', id: to === 'main' ? null : to, keep: true, items: { keys: [c.key], name: c.name } });
+    // show it in its room now; main's state follows in a moment
+    state = { ...state, cards: state.cards.map((x) => (x.key === c.key ? { ...x, newcomer: false, board: to === 'main' ? null : to } : x)) };
+    if (state.ui.emotes !== false && !still()) setTimeout(() => emote(c.key, 'heart'), 200);
+    window.renderWorld();
   }
   function placePop() {
-    const pop = map.querySelector('.wpop');
-    const pe = pop && map.querySelector(`.wpet[data-k="${CSS.escape(open)}"]`);
-    if (!pe) return;
     const box = map.getBoundingClientRect();
-    const r = pe.getBoundingClientRect();
-    const pr = pop.getBoundingClientRect();
-    let top = r.top - box.top - pr.height - 8;
-    if (top < 6) top = r.bottom - box.top + 8;
-    pop.style.left = `${clamp(r.left - box.left + r.width / 2 - pr.width / 2, 6, box.width - pr.width - 6)}px`;
-    pop.style.top = `${clamp(top, 6, box.height - pr.height - 6)}px`;
+    for (const pop of map.querySelectorAll('.wpop[data-for]')) {
+      const pe = map.querySelector(`.wpet[data-k="${CSS.escape(pop.dataset.for)}"]`);
+      if (!pe) continue;
+      const r = pe.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      let top = r.top - box.top - pr.height - 8;
+      if (top < 6) top = r.bottom - box.top + 8;
+      pop.style.left = `${clamp(r.left - box.left + r.width / 2 - pr.width / 2, 6, box.width - pr.width - 6)}px`;
+      pop.style.top = `${clamp(top, 6, box.height - pr.height - 6)}px`;
+    }
   }
   function details(key) {
+    placing = null;
     open = open === key ? null : key;
     const c = open && pets().find((x) => x.key === open);
     if (c) seenBubbles.set(c.key, bubbleSig(c));
@@ -698,22 +840,67 @@
     api.jump(c.hostId);
   }
 
-  // ---- drags: a pet to another room (or another spot in its own), a room by its name or its corner ----
+  // ---- drags: a pet to another room (or another spot in its own); a room by its name (onto another room: inside
+  // it; Shift: just move it) or its corner; a room inside a room (it lifts out: into another room, back in its own,
+  // or onto the map); a room's hall (free layout); a desk or a bed ("Beds & desks") ----
   function raise(id) {
     const i = zOrder.indexOf(id);
     if (i < 0) return;
     zOrder.splice(i, 1);
     zOrder.push(id);
-    for (const el of map.querySelectorAll('.room[data-room]')) el.style.zIndex = String(1 + zOrder.indexOf(el.dataset.room));
+    for (const el of plane.querySelectorAll(':scope > .room[data-room]')) el.style.zIndex = String(1 + zOrder.indexOf(el.dataset.room));
   }
-  function roomAt(x, y) {
-    let best = null;
-    for (const el of map.querySelectorAll('.room[data-room]')) {
+  const raiseEl = (el) => { const t = el && el.closest('.wplane > .room[data-room]'); if (t) raise(t.dataset.room); };
+  // The room under (x, y): the top one on the map there, then the room inside it under the pointer, and so on.
+  // skip: rooms that do not count (the one in your hand and the rooms inside it).
+  function roomAt(x, y, skip = null) {
+    const hit = (el) => {
+      if (skip && skip.has(el.dataset.room)) return false;
       const r = el.getBoundingClientRect();
-      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-      if (!best || zOrder.indexOf(el.dataset.room) > zOrder.indexOf(best.dataset.room)) best = el;
-    }
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
+    let best = null;
+    for (const el of plane.querySelectorAll(':scope > .room[data-room]')) if (hit(el) && (!best || zOrder.indexOf(el.dataset.room) > zOrder.indexOf(best.dataset.room))) best = el;
+    for (let k = best; k;) { k = [...best.querySelectorAll(':scope > .rbody > .room[data-room]')].find(hit); if (k) best = k; }
     return best;
+  }
+  // Where a room you carry would go: the room under the pointer, and whether it may go in (not too deep).
+  function dropInto(x, y, id) {
+    const over = roomAt(x, y, new Set(subtree(id)));
+    if (!over) return { over: null, ok: false };
+    const into = over.dataset.room;
+    return { over, ok: into === parentOf(id) || R.canNest(kidMap(), id, into) };
+  }
+  // Its place in the order of the rooms inside `over`: after the ones before the pointer.
+  function indexAt(over, x, y, skip) {
+    const lay = layoutOf(over.dataset.room);
+    return [...over.querySelectorAll(':scope > .rbody > .room[data-room]')].filter((k) => k.dataset.room !== skip).filter((k) => {
+      const r = k.getBoundingClientRect();
+      if (lay === 'column') return r.top + r.height / 2 < y;
+      return r.bottom < y || (y >= r.top && r.left + r.width / 2 < x);
+    }).length;
+  }
+  // A rect on the screen as fractions of a room's floor (where the rooms inside it are). cap: a big room coming in
+  // takes at most this much of it.
+  function rectIn(over, sr, cap) {
+    const b = over.querySelector(':scope > .rbody');
+    if (!b) return null;
+    const br = b.getBoundingClientRect();
+    const w = sr.width / br.width;
+    const hh = sr.height / br.height;
+    return R.clampKid({ x: (sr.left - br.left) / br.width, y: (sr.top - br.top) / br.height, w: cap ? Math.min(0.5, w) : w, h: cap ? Math.min(0.55, hh) : hh });
+  }
+  const nameOf = (id) => (allRooms(state.ui).find((r) => r.id === id) || {}).name || '';
+  function showHint(text, x, y) {
+    hint.hidden = !text;
+    if (!text) return;
+    hint.textContent = text;
+    hint.style.left = `${x + 16}px`;
+    hint.style.top = `${y + 18}px`;
+  }
+  function mark(el) {
+    for (const x of map.querySelectorAll('.room.target')) if (x !== el) x.classList.remove('target');
+    if (el) el.classList.add('target');
   }
   function begin(e) {
     const p = press;
@@ -729,7 +916,8 @@
       const el = map.querySelector(`.wpet[data-k="${CSS.escape(p.key)}"]`);
       if (!el) return;
       open = null;
-      map.querySelector('.wpop')?.remove();
+      placing = null;
+      for (const x of map.querySelectorAll('.wpop')) x.remove();
       const r = el.getBoundingClientRect();
       const fly = el.cloneNode(true);
       fly.classList.add('flying');
@@ -741,11 +929,42 @@
       el.classList.add('ghosting');
       document.documentElement.classList.add('carrying');
       drag = { ...p, el, fly, dx: r.left + r.width / 2 - p.x, dy: r.bottom - p.y };
-    } else {
-      raise(p.id);
-      drag = { ...p, el: map.querySelector(`.room[data-room="${CSS.escape(p.id)}"]`), from: { ...rectOf(p.id) }, box: map.getBoundingClientRect() };
-      if (!drag.el) { drag = null; return; }
-      drag.el.classList.add(p.kind === 'grow' ? 'sizing' : 'moving');
+    } else if (p.kind === 'furn') {
+      const el = map.querySelector(p.what === 'desk' ? `.wdesk[data-desk="${CSS.escape(p.key)}"]` : `.wbed[data-bed="${CSS.escape(p.key)}"]`);
+      const fl = el && el.closest('.rfloor');
+      const at = p.what === 'desk' ? deskOf.get(p.key) : bedOf.get(p.key);
+      if (!el || !fl || !at) return;
+      const fr = fl.getBoundingClientRect();
+      drag = { ...p, el, fr, dx: fr.left + at.x * fr.width - p.x, dy: fr.top + at.y * fr.height - p.y };
+      el.classList.add('lifting');
+    } else if (p.kind === 'kid') { // it lifts out of its room
+      const el = map.querySelector(`.room[data-room="${CSS.escape(p.id)}"]`);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const fly = el.cloneNode(true);
+      fly.classList.add('flyroom');
+      Object.assign(fly.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, zIndex: '' });
+      root.append(fly);
+      el.classList.add('ghosting');
+      document.documentElement.classList.add('carrying');
+      drag = { ...p, el, fly, ox: p.x - r.left, oy: p.y - r.top, from: parentOf(p.id) };
+    } else if (p.kind === 'hall' || p.kind === 'hallgrow') {
+      const room = map.querySelector(`.room[data-room="${CSS.escape(p.id)}"]`);
+      const body = room && room.querySelector(':scope > .rbody');
+      const el = body && body.querySelector(':scope > .rfloor');
+      const l = lays.get(p.id);
+      if (!el || !l) return;
+      drag = { ...p, el, body: body.getBoundingClientRect(), from: { ...l.hall } };
+      el.classList.add('sizing');
+    } else { // a room on the map, by its name or its corner; a room inside a room, by its corner
+      const el = map.querySelector(`.room[data-room="${CSS.escape(p.id)}"]`);
+      if (!el) return;
+      const depth = Number(el.dataset.depth || 0);
+      const box = map.getBoundingClientRect();
+      const up = depth ? el.parentElement.getBoundingClientRect() : null; // the floor it is in
+      const cell = depth && (lays.get(parentOf(p.id)) || { cells: {} }).cells[p.id];
+      drag = { ...p, el, depth, from: { ...(cell || rectOf(p.id)) }, sw: depth ? up.width : box.width * cam.z, sh: depth ? up.height : box.height * cam.z };
+      el.classList.add(p.kind === 'grow' ? 'sizing' : 'moving');
     }
     step(e);
   }
@@ -759,17 +978,44 @@
     if (d.kind === 'pet') {
       d.fly.style.left = `${e.clientX + d.dx}px`;
       d.fly.style.top = `${e.clientY + d.dy}px`;
-      const over = roomAt(e.clientX, e.clientY);
-      for (const el of map.querySelectorAll('.room.target')) if (el !== over) el.classList.remove('target');
-      if (over) over.classList.add('target');
+      mark(roomAt(e.clientX, e.clientY));
       return;
     }
-    const fx = (e.clientX - d.x) / (d.box.width * cam.z); // the pointer moves on the screen; the room on the canvas
-    const fy = (e.clientY - d.y) / (d.box.height * cam.z);
+    if (d.kind === 'furn') { // within its room's hall
+      d.at = { x: clamp((e.clientX + d.dx - d.fr.left) / d.fr.width, 0.04, 0.96), y: clamp((e.clientY + d.dy - d.fr.top) / d.fr.height, 0.1, 0.98) };
+      Object.assign(d.el.style, { left: pct(d.at.x), top: pct(d.at.y), zIndex: String(zOf(d.at) + 3) });
+      return;
+    }
+    if (d.kind === 'kid') {
+      d.fly.style.left = `${e.clientX - d.ox}px`;
+      d.fly.style.top = `${e.clientY - d.oy}px`;
+      d.t = dropInto(e.clientX, e.clientY, d.id);
+      mark(d.t.ok ? d.t.over : null);
+      const into = d.t.over && d.t.over.dataset.room;
+      showHint(!d.t.over ? 'Onto the map' : !d.t.ok ? 'Too deep: three rooms deep at most'
+        : into === d.from ? (layoutOf(into) === 'free' ? '' : 'Back in its place here') : `Put it inside ${nameOf(into)}`, e.clientX, e.clientY);
+      return;
+    }
+    if (d.kind === 'hall' || d.kind === 'hallgrow') {
+      const bx = (e.clientX - d.x) / d.body.width;
+      const by = (e.clientY - d.y) / d.body.height;
+      const f = d.from;
+      d.rect = R.clampKid(d.kind === 'hall' ? { ...f, x: f.x + bx, y: f.y + by } : { ...f, w: f.w + bx, h: f.h + by });
+      Object.assign(d.el.style, { left: pct(d.rect.x), top: pct(d.rect.y), width: pct(d.rect.w), height: pct(d.rect.h) });
+      return;
+    }
+    const fx = (e.clientX - d.x) / d.sw; // the pointer moves on the screen; the room on the canvas (or in its room's floor)
+    const fy = (e.clientY - d.y) / d.sh;
     const f = d.from;
     let r;
     if (d.kind === 'room') {
       r = R.clampRoom({ ...f, x: f.x + fx, y: f.y + fy });
+      const t = e.shiftKey ? null : dropInto(e.clientX, e.clientY, d.id);
+      d.t = t && t.ok ? t : null;
+      mark(d.t && d.t.over);
+      showHint(d.t ? `Put it inside ${nameOf(d.t.over.dataset.room)} · Shift: just move it` : '', e.clientX, e.clientY);
+    } else if (d.depth) {
+      r = R.clampKid({ ...f, w: f.w + fx, h: f.h + fy });
     } else {
       r = { ...f, w: clamp(f.w + fx, R.MIN_W, Math.min(R.MAX_WH, 1 + R.SPAN - f.x)), h: clamp(f.h + fy, R.MIN_H, Math.min(R.MAX_WH, 1 + R.SPAN - f.y)) };
     }
@@ -780,7 +1026,8 @@
     const d = drag;
     drag = null;
     document.documentElement.classList.remove('carrying', 'panning');
-    for (const el of map.querySelectorAll('.room.target')) el.classList.remove('target');
+    mark(null);
+    showHint('');
     if (d.kind === 'pan') {
       if (cancel) cam = d.cam0;
       applyCam(true);
@@ -792,7 +1039,7 @@
       if (over && c) {
         const to = over.dataset.room;
         const from = life.get(d.key);
-        const floorEl = over.querySelector('.rfloor');
+        const floorEl = over.querySelector(':scope > .rbody > .rfloor');
         let s = { room: to, x: 0.5, y: 0.6 }; // a minimised room: it waits in the middle until you open the room
         if (floorEl) {
           const floor = floorEl.getBoundingClientRect(); // on the screen (zoomed)
@@ -801,15 +1048,60 @@
             x: clamp((e.clientX + d.dx - floor.left) / floor.width, 0.05, 0.95),
             y: clamp((e.clientY + d.dy - floor.top) / floor.height, 0.22, 0.97) }, fl ? { width: fl.w, height: fl.h } : floor);
         }
+        const moved = !from || from.room !== to;
         // put down: it looks around a moment before it gets back to what it was doing
-        life.set(d.key, { ...(from || { facing: 1 }), ...s, tx: s.x, ty: s.y, speed: 0, mode: 'rest', until: Date.now() + 1500, ps: from ? from.ps : undefined });
-        if (!from || from.room !== to) api.board({ op: 'move', id: to === 'main' ? null : to, keep: true, items: { keys: [d.key], name: c.name } });
-        if (state.ui.emotes !== false && !still()) setTimeout(() => emote(d.key, from && from.room !== to ? 'heart' : 'hop'), 120);
-        if (from && from.room !== to) {
-          // show it in its new room now; main's state follows in a moment
-          state = { ...state, cards: state.cards.map((x) => (x.key === d.key ? { ...x, board: to === 'main' ? null : to } : x)) };
+        life.set(d.key, { ...(from || { facing: 1 }), ...s, tx: s.x, ty: s.y, speed: 0, mode: 'rest', until: Date.now() + 1500, ps: from ? from.ps : undefined, toBed: false });
+        if (moved || c.newcomer) api.board({ op: 'move', id: to === 'main' ? null : to, keep: true, items: { keys: [d.key], name: c.name } }); // a new one: it lives here now
+        if (state.ui.emotes !== false && !still()) setTimeout(() => emote(d.key, moved || c.newcomer ? 'heart' : 'hop'), 120);
+        if (moved || c.newcomer) { // show it in its new room now; main's state follows in a moment
+          state = { ...state, cards: state.cards.map((x) => (x.key === d.key ? { ...x, newcomer: false, board: to === 'main' ? null : to } : x)) };
         }
       }
+    } else if (d.kind === 'furn') {
+      d.el.classList.remove('lifting');
+      if (!cancel && d.at) {
+        const was = spotOf(d.key);
+        localSpots.set(d.key, { ...(was && was.room === d.room ? was : { room: d.room, desk: null, bed: null }), [d.what]: d.at, at: Date.now() });
+        api.world({ op: 'spot', key: d.key, room: d.room, what: d.what, at: d.at });
+      }
+    } else if (d.kind === 'kid') {
+      const sr = d.fly.getBoundingClientRect();
+      d.fly.remove();
+      d.el.classList.remove('ghosting');
+      const t = !cancel && d.t;
+      if (t && !t.over) { // onto the map, where you let go of it
+        const box = map.getBoundingClientRect();
+        const rect = R.clampRoom({ x: ((sr.left - box.left) / box.width - cam.x) / cam.z, y: ((sr.top - box.top) / box.height - cam.y) / cam.z,
+          w: Math.max(R.MIN_W, sr.width / box.width / cam.z), h: Math.max(R.MIN_H, sr.height / box.height / cam.z) });
+        api.world({ op: 'nest', env: envId, room: d.id, into: null, rect });
+        localRects.set(d.id, rect);
+        hideTill = { id: d.id, from: d.from, until: Date.now() + 1500 };
+      } else if (t && t.ok) {
+        const into = t.over.dataset.room;
+        const free = layoutOf(into) === 'free';
+        if (into === d.from && free) { // moved within its room
+          const rect = rectIn(t.over, sr, false);
+          if (rect) { localRects.set(d.id, rect); api.world({ op: 'room', env: envId, room: d.id, rect }); }
+        } else {
+          const op = { op: 'nest', env: envId, room: d.id, into };
+          if (free) op.rect = rectIn(t.over, sr, true); else op.at = indexAt(t.over, e.clientX, e.clientY, d.id);
+          api.world(op);
+          if (op.rect) localRects.set(d.id, op.rect); else localRects.delete(d.id);
+          if (into !== d.from) hideTill = { id: d.id, from: d.from, until: Date.now() + 1500 };
+        }
+      }
+    } else if (d.kind === 'room' && !cancel && d.t) { // onto another room: inside it
+      d.el.classList.remove('moving');
+      const into = d.t.over.dataset.room;
+      const op = { op: 'nest', env: envId, room: d.id, into };
+      if (layoutOf(into) === 'free') op.rect = rectIn(d.t.over, d.el.getBoundingClientRect(), true); else op.at = indexAt(d.t.over, e.clientX, e.clientY, d.id);
+      api.world(op);
+      localRects.delete(d.id);
+      if (op.rect) localRects.set(d.id, op.rect);
+      hideTill = { id: d.id, from: null, until: Date.now() + 1500 };
+    } else if (d.kind === 'hall' || d.kind === 'hallgrow') {
+      d.el.classList.remove('sizing');
+      if (!cancel && d.rect) { localHall.set(d.id, d.rect); api.world({ op: 'hall', env: envId, room: d.id, rect: d.rect }); }
     } else {
       d.el.classList.remove('moving', 'sizing');
       if (!cancel && d.rect) {
@@ -827,15 +1119,20 @@
     const t = e.target;
     if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu, .wempty, .chatwrap')) return;
     if (e.button === 1) { press = { kind: 'pan', x: e.clientX, y: e.clientY, pid: e.pointerId }; return; } // middle button: look around
-    if (e.button !== 0 || t.closest('.dinfo, .patme, .rbtn, input')) return;
-    const pe = t.closest('.wpet[data-k]');
+    if (e.button !== 0 || t.closest('.dinfo, .patme, .rbtn, input, .wnew')) return;
+    const fu = arranging && t.closest('.wdesk[data-desk], .wbed[data-bed]');
+    const pe = !arranging && t.closest('.wpet[data-k]');
     const room = t.closest('.room[data-room]');
-    if (pe) press = { kind: 'pet', key: pe.dataset.k };
+    const hallOf = () => t.closest('.rfloor[data-floor]').dataset.floor;
+    if (fu) press = { kind: 'furn', key: fu.dataset.desk || fu.dataset.bed, what: fu.dataset.desk ? 'desk' : 'bed', room: fu.closest('.rfloor').dataset.floor };
+    else if (pe) press = { kind: 'pet', key: pe.dataset.k };
+    else if (t.closest('.rhallgrow')) press = { kind: 'hallgrow', id: hallOf() };
+    else if (t.closest('.rhallgrip')) press = { kind: 'hall', id: hallOf() };
     else if (room && t.closest('.rgrow')) press = { kind: 'grow', id: room.dataset.room };
-    else if (room && t.closest('.rhead')) press = { kind: 'room', id: room.dataset.room };
-    else { press = { kind: 'pan' }; if (room) raise(room.dataset.room); } // the bare floor or the map: look around
+    else if (room && t.closest('.rhead')) press = { kind: room.dataset.depth === '0' ? 'room' : 'kid', id: room.dataset.room };
+    else press = { kind: 'pan' }; // the bare floor or the map: look around
     Object.assign(press, { x: e.clientX, y: e.clientY, pid: e.pointerId });
-    if (press.kind === 'room' || press.kind === 'grow') raise(press.id);
+    raiseEl(room);
   });
   window.addEventListener('pointermove', (e) => {
     if (drag) { if (e.buttons === 0) { land(e, false); swallow = true; return; } step(e); return; }
@@ -853,16 +1150,18 @@
     if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); return; }
     // a click on the bare floor or the map closes the card
     if (open && !e.target.closest('.wpop, .wpet, .ctxmenu, .chatwrap')) { open = null; window.renderWorld(); }
+    if (placing && !e.target.closest('.wplace, .wnew')) { placing = null; window.renderWorld(); }
     if (adding && !e.target.closest('.wadd')) { adding = false; window.renderWorld(); }
     if (askDel && !e.target.closest('.wask, .wtab.asking')) { askDel = null; window.renderWorld(); }
   }, true);
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') { zoomKey(e); return; }
     if (drag) { land(e, true); return; }
-    if (adding || askDel) { adding = false; askDel = null; window.renderWorld(); return; }
+    if (adding || askDel || placing) { adding = false; askDel = null; placing = null; window.renderWorld(); return; }
     if (sideOn) { setSide(null); return; }
     if (document.querySelector('.ctxmenu')) { closeMenu(); return; }
     if (open) { open = null; window.renderWorld(); return; }
+    if (arranging) { arranging = false; window.renderWorld(); return; }
     api.world({ op: 'close' });
   });
   window.addEventListener('resize', () => { if (state) window.renderWorld(); });

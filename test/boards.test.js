@@ -143,3 +143,19 @@ test('magnet: a board about as near as Main wins (you stack on it); a side that 
   assert.deepEqual(B.placeStuck(atEdge, { width: 200, height: 100 }, { side: 'right', along: 0 }, 6, screen, taken), { x: 700, y: 406, width: 200, height: 100 },
     'no room on the right, the left is taken: below');
 });
+
+test('unplaced: no move of yours, no rule, no moved parent', () => {
+  const boards = [{ id: 'b_00000001', projects: ['c:\\work'], groups: ['g1'] }];
+  const cards = [
+    { key: 'a', cwd: 'C:\\work' }, // its project's rule
+    { key: 'b', cwd: 'C:\\play', groupId: 'g1' }, // its group's rule
+    { key: 'c', cwd: 'C:\\play' }, // you moved it (to Main: that counts)
+    { key: 'd', cwd: 'C:\\play', hostId: 'hd' }, // nothing says where
+    { key: 'e', cwd: 'C:\\play', parentHostId: 'hc', hostId: 'he' }, // its parent: not moved either
+    { key: 'f', cwd: 'C:\\play', hostId: 'hc' },
+    { key: 'g', cwd: 'C:\\play', parentHostId: 'hm' }, // its parent was moved
+    { key: 'm', cwd: 'C:\\play', hostId: 'hm' },
+  ];
+  const out = B.unplaced(cards, { boards, sessionBoard: { c: 'main', m: 'b_00000001' } });
+  assert.deepStrictEqual([...out].sort(), ['d', 'e', 'f']);
+});

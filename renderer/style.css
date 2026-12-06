@@ -1168,7 +1168,8 @@ html.panning, html.panning * { cursor: grabbing !important; }
   font-variant-numeric: tabular-nums; color: var(--muted); background: var(--hover); }
 .rwait { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
   background: var(--warn); color: var(--accent-ink); }
-.rfloor { position: relative; flex: 1; min-height: 0; border-radius: 0 0 inherit inherit;
+.rbody { position: relative; flex: 1; min-height: 0; border-radius: 0 0 inherit inherit; }
+.rfloor { position: absolute; inset: 0; border-radius: inherit;
   background-image: repeating-linear-gradient(90deg, transparent 0 46px, color-mix(in srgb, var(--room) 7%, transparent) 46px 47px); }
 /* its look's pattern on the floor, as on its board */
 .rfloor::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: 0.7;
@@ -1181,6 +1182,25 @@ html.panning, html.panning * { cursor: grabbing !important; }
   --track: color-mix(in srgb, var(--text) 9%, transparent); --text-2: color-mix(in srgb, var(--text) 78%, var(--muted));
   --sunken: color-mix(in srgb, var(--text) 7%, transparent); }
 .room[data-mode="dark"] { --float: 0 10px 18px -10px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(0, 0, 0, 0.2); }
+/* rooms in rooms: a room's own floor (its hall) beside the rooms inside it */
+.rfloor.hall { inset: auto; border-radius: 12px; background-color: color-mix(in srgb, var(--room) 5%, transparent);
+  outline: 1.5px dashed color-mix(in srgb, var(--room) 32%, transparent); outline-offset: -1.5px; }
+.rfloor.hall.sizing { outline-color: var(--room); }
+.room.kid { border-radius: calc(var(--radius-panel) + 3px); background: color-mix(in srgb, var(--card) 96%, var(--room));
+  box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.35), inset 0 0 0 1.5px color-mix(in srgb, var(--room) 34%, transparent); }
+.room.kid > .rhead { height: 32px; padding: 0 9px; gap: 6px; }
+.room.kid > .rhead .rname { font-size: calc(12.5px * var(--title-scale)); }
+.room.kid.target { box-shadow: inset 0 0 0 2.5px var(--room), 0 0 0 3px color-mix(in srgb, var(--room) 25%, transparent); }
+.room.ghosting { opacity: 0.3; }
+.room.flyroom { position: fixed; z-index: 1000; pointer-events: none; opacity: 0.92; box-shadow: 0 22px 44px -14px rgba(0, 0, 0, 0.6); }
+.rhallgrip { position: absolute; left: 6px; top: 6px; z-index: 2; height: 20px; padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 700;
+  line-height: 20px; color: var(--muted); background: var(--hover); cursor: grab; }
+.rhallgrip:hover { color: var(--text); background: var(--hover-2); }
+.rnew { height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 800; line-height: 18px; white-space: nowrap;
+  background: var(--accent); color: var(--accent-ink); }
+.whint { position: fixed; z-index: 1001; pointer-events: none; padding: 4px 10px; border-radius: 9px; font-size: 12px; font-weight: 650;
+  white-space: nowrap; color: var(--text); background: var(--card); box-shadow: var(--float), 0 0 0 1px var(--line); }
+.whint[hidden] { display: none; }
 .rempty { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; text-align: center; color: var(--muted); font-size: 12px; }
 .rgrow { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; cursor: nwse-resize; opacity: 0.45; border-radius: 0 0 10px 0;
   background: linear-gradient(135deg, transparent 0 52%, var(--muted) 52% 60%, transparent 60% 72%, var(--muted) 72% 80%, transparent 80%); }
@@ -1234,7 +1254,50 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .wpet.walking .wkid { animation: waddle 0.3s ease-in-out calc(var(--i) * -0.1s) infinite alternate; transform-origin: 50% 100%; }
 .wkidn { font-size: 10px; font-weight: 800; color: var(--muted); line-height: 14px; padding: 0 2px; }
 .wpet.atdesk .wkids { bottom: -6px; }
-@media (prefers-reduced-motion: reduce) { .wpet .wbody, .wpet .wkid, .wdesk.on .d-logo { animation: none !important; } }
+/* beds: idle pets sleep in theirs (life.js), tucked in under a blanket in their colour */
+.wbed { position: absolute; width: 76px; height: 48px; transform: translate(-50%, -84%); pointer-events: none; }
+.bed-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.b-head { fill: color-mix(in srgb, var(--room) 26%, var(--card-hi)); }
+.b-pillow { fill: color-mix(in srgb, #fff 78%, var(--card-hi)); }
+.b-frame { fill: color-mix(in srgb, var(--room) 16%, var(--card)); stroke: color-mix(in srgb, var(--room) 30%, transparent); stroke-width: 0.8; }
+.b-blanket { fill: color-mix(in srgb, var(--pc) 72%, var(--card)); }
+.b-leg { fill: color-mix(in srgb, var(--room) 34%, var(--card-hi)); }
+.wblanket { display: none; position: absolute; left: 50%; bottom: -12px; z-index: 2; width: 66px; height: 21px; transform: translateX(-50%); pointer-events: none;
+  border-radius: 9px 9px 6px 6px; background: color-mix(in srgb, var(--pc) 72%, var(--card));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), 0 2px 3px -1px rgba(0, 0, 0, 0.25); }
+.wpet.inbed .wblanket { display: block; }
+.wpet.inbed .pet { transform: translateY(6px); }
+.wpet.inbed .dbar, .wpet.inbed .wkids { display: none; }
+/* "Beds & desks": you move them; the pets step back */
+.world.arranging .wpet { pointer-events: none; opacity: 0.35; }
+.world.arranging .wdesk, .world.arranging .wbed { pointer-events: auto; cursor: grab; }
+.world.arranging .wdesk:hover, .world.arranging .wbed:hover, .wdesk.lifting, .wbed.lifting { filter: drop-shadow(0 0 4px var(--accent)); }
+.wdesk.lifting, .wbed.lifting { cursor: grabbing; }
+.wfname { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 3px; padding: 0 6px; border-radius: 6px; font-size: 10.5px;
+  font-weight: 700; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 104px;
+  color: var(--text); background: color-mix(in srgb, var(--pc) 30%, var(--card)); pointer-events: none; }
+.wbed .wfname { top: 62%; margin-top: 0; transform: translate(-50%, -50%); max-width: 80px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); } /* on its bed: never below the room */
+.wbed:hover .wfname { max-width: 220px; z-index: 3; } /* the full name while you hold or point at it */
+/* a new pet with no room: its tag asks where it lives */
+.wnew { position: absolute; left: -14px; top: -10px; z-index: 4; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 800;
+  line-height: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.4); cursor: pointer;
+  animation: newnudge 2.4s ease-in-out infinite; }
+.wnew:hover, .wnew.on { animation: none; filter: brightness(1.08); }
+@keyframes newnudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(-3px); } 90% { transform: none; } }
+.wplace { padding: 12px; }
+.wplacet { font-family: var(--font-title); font-weight: var(--title-weight); font-size: 14px; margin: 0 4px 2px; }
+.wplacep { margin: 0 4px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.wplacel { display: flex; flex-direction: column; gap: 2px; max-height: 44vh; overflow: auto; }
+/* the room menu: how the rooms inside lay out, and the rooms it can go into */
+.wlays { margin: 2px 6px 4px; }
+.wlays .segb { flex: 1; padding: 0 6px; }
+.wnestl { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; max-width: 300px; }
+.wnestb { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 5px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--text);
+  background: var(--hover); max-width: 100%; }
+.wnestb:hover { background: var(--hover-2); }
+.wnestn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wnestb .bsq.home { background: color-mix(in srgb, var(--accent) 22%, var(--card-hi)); color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .wpet .wbody, .wpet .wkid, .wdesk.on .d-logo, .wnew { animation: none !important; } }
 
 /* to review: a done pet waits for you to pet it (its hand). Petting: a hand strokes its head, it beams, then rests. */
 .patme { position: absolute; right: -7px; top: -9px; z-index: 3; width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center;

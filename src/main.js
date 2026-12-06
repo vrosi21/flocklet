@@ -120,6 +120,11 @@ function loadConfig() {
   delete c.settingsPos;
   if (!Grouping.MODES.includes(c.groupBy)) c.groupBy = 'folder';
   if (!Array.isArray(c.pins)) c.pins = [];
+  // Sessions Flocklet has met: a new one with no room is asked where it lives (pet world). The first run meets every
+  // session there is (they are not new), and so does every run without boards (nothing to choose from).
+  if (!Array.isArray(c.met)) { c.met = []; c.metUntil = Date.now() + 30e3; }
+  c.met = c.met.filter((k) => typeof k === 'string' && k.length <= 80).slice(-2000);
+  if (!Number.isFinite(c.metUntil)) c.metUntil = 0;
   if (!Array.isArray(c.groups)) c.groups = [];
   if (!c.groupOf || typeof c.groupOf !== 'object') c.groupOf = {};
   const strings = (v, n) => (Array.isArray(v) ? v.filter((k) => typeof k === 'string').slice(0, n) : []);
@@ -241,6 +246,7 @@ function pushState() {
       c.petChosen = !!(cfg.pets[c.key] || cfg.petColors[c.key]);
       c.queue = cfg.queue[c.key] || [];
     }
+    meet(snap.cards);
     for (const n of transitions(notifyPrev, snap.cards, { enabled: cfg.notify, quiet: cfg.quiet, first: !notifyPrimed })) showToast(n);
     notifyPrimed = true;
     lastCounts = snap.counts;
@@ -271,6 +277,19 @@ function pushState() {
       if (CAPTURE_FILE) scheduleCapture();
     }
   }, 80);
+}
+
+// A session with no room (no move of yours, no rule) that Flocklet has not met is new: the pet world asks where it lives.
+function meet(cards) {
+  const met = new Set(cfg.met);
+  const meeting = !cfg.boards.length || Date.now() < cfg.metUntil;
+  const fresh = cfg.boards.length ? Boards.unplaced(cards, cfg) : null;
+  let grew = false;
+  for (const c of cards) {
+    if (meeting && !met.has(c.key)) { met.add(c.key); cfg.met.push(c.key); grew = true; }
+    c.newcomer = !!fresh && fresh.has(c.key) && !met.has(c.key);
+  }
+  if (grew) { if (cfg.met.length > 2000) cfg.met = cfg.met.slice(-2000); saveConfig(); }
 }
 
 // What each window shows: Main (or the board open on its card; Settings then styles that board), or a board.
@@ -965,6 +984,13 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
     if (typeof op.activity === 'string') fc.activity = op.activity; // "Thinking…" makes a working pet think
     pushState();
   }
+  if (op && op.op === 'forget' && typeof op.key === 'string') { // a session Flocklet has not met, with no room: new
+    cfg.met = cfg.met.filter((k) => k !== op.key);
+    delete cfg.sessionBoard[op.key];
+    cfg.metUntil = 0;
+    saveConfig();
+    pushState();
+  }
   if (op && op.op === 'windows') log('test windows', { main: mainShown(), world: !!worldWin && !worldWin.isDestroyed() && worldWin.isVisible() });
   if (op && op.op === 'size') { // a panel height / width you would set by dragging its edges
     if ('maxHeight' in op) cfg.maxHeight = op.maxHeight == null ? null : Number(op.maxHeight);
@@ -1404,10 +1430,15 @@ function vanishBoard(id) {
   const bw = boardWins.get(id);
   if (bw && !bw.win.isDestroyed() && bw.win.isVisible()) { // its window shrinks away first
     bw.win.webContents.send('fx', 'vanish');
-    setTimeout(() => { if (!boardById(id)) return; Boards.removeBoard(cfg, id); saveConfig(); syncBoards(); pushState(); fitWindow(); }, 240);
+    setTimeout(() => { if (!boardById(id)) return; dropBoard(id); saveConfig(); syncBoards(); pushState(); fitWindow(); }, 240);
     return;
   }
+  dropBoard(id);
+}
+// A board goes: the pet world forgets its room (rooms inside it go onto the map, its pets' desks and beds go).
+function dropBoard(id) {
   Boards.removeBoard(cfg, id);
+  cfg.world = World.normalize(cfg.world, cfg.boards.map((b) => b.id));
 }
 function boardOp(op) {
   if (!op || typeof op !== 'object') return;
@@ -1456,7 +1487,7 @@ function boardOp(op) {
       Boards.moveTo(cfg, items, b ? b.id : null);
       break;
     }
-    case 'delete': if (!b) return; Boards.removeBoard(cfg, b.id); break;
+    case 'delete': if (!b) return; dropBoard(b.id); break;
     case 'hideAll': Boards.hideAll(cfg); break;
     case 'restore': Boards.restoreHidden(cfg); break;
     case 'showAll': Boards.showAll(cfg); break;

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0
+
+- Beds: every pet has a bed as well as a desk. An idle or asleep session's pet walks to its bed and sleeps under a
+  blanket in its colour; anything else gets it up and back to its desk.
+- Beds & desks (a toolbar button): drag anyone's bed or desk where you like. The pets step back while you do, and
+  each piece says whose it is (the full name on hover). A room's menu puts its desks and beds back in rows.
+- Rooms in rooms: drop a room onto another to put it inside (Shift: just move it), or use the room's menu (Put it
+  inside / Take it out, onto the map). A room holds its own sessions and other rooms, up to three deep. Drag a room
+  out of its parent to another room, to another place in the row, or onto the map.
+- The rooms inside a room: Side by side, Stacked, Grid or Free. In Free you move and resize them by hand, and the
+  room's own floor (its hall) too.
+- New sessions: one with no room yet gets a "New" tag, and Main's room says how many are new. Click it to say where
+  it lives, or drag it there (even within Main). A session you placed once goes back to that room.
+- Deleting a room puts the rooms inside it where it was.
+
 ## 0.8.5
 
 - Fix: deleting a pet world environment asked inside the tab strip, where the question and its Delete button were
