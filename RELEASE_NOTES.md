@@ -1,4 +1,3 @@
-- **Beds:** idle pets walk to their own bed and sleep there; working pets go back to their desk.
-- **Beds & desks:** a toolbar button to drag anyone's bed or desk where you like.
-- **Rooms in rooms:** drop a room onto another to put it inside. Lay out the rooms inside it side by side, stacked, in a grid, or freely by hand.
-- **New sessions** get a "New" tag in the pet world: click it to say where they live, or drag them there. A session goes back to the room you last put it in.
+- **Pets | Cards** in the pet world: switch to cards (the normal view's rows, a card per room) without leaving fullscreen, and back.
+- **Drag a session onto another card** to move it there. Its chat, menu and prompts work as in the normal view.
+- The pet world opens in the look you picked last.

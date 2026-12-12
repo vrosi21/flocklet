@@ -1175,7 +1175,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .rfloor::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: 0.7;
   background: var(--pattern-ink); -webkit-mask: var(--pattern-mask) 0 0 / var(--pattern-size); mask: var(--pattern-mask) 0 0 / var(--pattern-size); }
 /* a room in its board's style: theme.css works these out on :root, so a room with its own palette works them out again */
-.room[data-palette] { --room: var(--accent); color: var(--text); font-family: var(--font-body);
+.room[data-palette], .wcard[data-palette], .wfly[data-palette] { --room: var(--accent); color: var(--text); font-family: var(--font-body);
   --state-idle: var(--muted); --state-thinking: var(--g5); --state-working: var(--accent); --state-waiting: var(--warn);
   --state-done: var(--ok); --state-error: var(--err); --state-asleep: color-mix(in srgb, var(--muted) 60%, var(--bg));
   --hover: color-mix(in srgb, var(--text) 7%, transparent); --hover-2: color-mix(in srgb, var(--text) 13%, transparent);
@@ -1398,6 +1398,25 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 .wside[hidden] { display: none; }
 .wside .dtop { padding: 10px 10px 4px 12px; }
 .wsep { flex: none; width: 1px; height: 22px; background: var(--line); }
+/* Cards (the toolbar's Pets | Cards): the rooms as the normal view's cards, in a grid, still fullscreen */
+.wlook { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 12px; background: var(--card-hi); }
+.wlookb { height: 28px; padding: 0 12px; border-radius: 10px; font-weight: 650; color: var(--muted); white-space: nowrap; transition: background 0.12s, color 0.12s; }
+.wlookb:hover { color: var(--text); background: var(--hover); }
+.wlookb.on, .wlookb.on:hover { color: var(--accent-ink); background: var(--accent); }
+.world.cards .wmap { cursor: default; touch-action: auto; }
+.wcards { position: absolute; inset: 0; overflow-y: auto; padding: 18px 18px 28px; display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); align-content: start; align-items: start; }
+.world.cards.sideopen .wcards { padding-right: 396px; } /* clear of the side card */
+.wcard { max-height: calc(100vh - 92px); --room: var(--accent); box-shadow: var(--float), 0 0 0 1px var(--line); transition: box-shadow 0.12s; }
+.wcard .rhead { cursor: default; }
+.wcard.min .rhead { border-bottom: 0; }
+.wcard > .list { padding-top: 6px; }
+.wcard.target { box-shadow: var(--float), 0 0 0 2px var(--accent), 0 0 20px color-mix(in srgb, var(--accent) 45%, transparent); }
+.wcard .card.lifted { opacity: 0.35; }
+.rin { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; color: var(--muted); }
+.wfly { position: fixed; z-index: 990; pointer-events: none; transform: rotate(-1.2deg); filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.45)); }
+.wfly .card { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .wfly { transform: none; } }
 .wcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums; background: var(--hover-2); color: var(--text-2); }
 /* too little room (world.js fitBar): c1 the buttons lose their words (they keep their titles), c2 the title its name too */
@@ -1405,6 +1424,11 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 .wtools.c1 .wtbtn:not(.primary):not(.zpct):not(.sq) { padding: 0 9px; }
 .wtools.c2 .wtl, .wtools.c2 .wtbtn.primary .kbd, .wtools.c2 .wsep { display: none; }
 .wtools.c2 { gap: 6px; }
+/* tight: Pets | Cards turns into one button, the look you would switch to */
+.wtools.c1 .wlookb { padding: 0 9px; }
+.wtools.c2 .wlook { padding: 0; background: none; }
+.wtools.c2 .wlookb { height: 32px; background: var(--card-hi); }
+.wtools.c2 .wlookb.on { display: none; }
 /* a room's menu: style tiles, light / dark, icon */
 .ctxmenu.wroom { width: 300px; max-width: 300px; }
 .wstyles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px 2px 4px; }

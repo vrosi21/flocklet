@@ -186,3 +186,15 @@ test('desks and beds: a spot per pet and room, the newest kept, reset per room',
   assert.deepStrictEqual(World.view(w, ids).spots, w.spots, 'the page gets them');
   assert.deepStrictEqual(World.normalize(w, []).spots, {}, 'a room that is gone takes its desks and beds with it');
 });
+
+test('look: pets by default, cards kept until you go back to pets', () => {
+  let w = World.normalize(undefined);
+  assert.strictEqual(World.view(w, ['main']).look, 'pets');
+  w = World.apply(w, { op: 'look', look: 'cards' }, ['main']);
+  assert.strictEqual(w.look, 'cards');
+  assert.strictEqual(World.normalize(w).look, 'cards', 'kept across a restart');
+  assert.strictEqual(World.view(w, ['main']).look, 'cards');
+  w = World.apply(w, { op: 'look', look: 'pets' }, ['main']);
+  assert.ok(!('look' in w), 'pets is the default: nothing saved');
+  assert.ok(!('look' in World.normalize({ look: 'weird' })), 'anything else is pets');
+});

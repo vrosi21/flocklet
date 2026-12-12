@@ -17,6 +17,8 @@
 // its own pets (its hall) and the rooms inside it: side by side, stacked, a grid, or free (drag and resize them).
 // Every pet has a desk and a bed: idle, it sleeps in its bed. "Beds & desks" lets you move them.
 // A new session with no room waits in Main's room with a "New" tag: click it to say where it lives.
+// Pets | Cards (the toolbar): the same rooms as cards, the normal view's rows in a grid, without leaving fullscreen.
+// Drag a session onto another card to move it there; a room's menu, rename, minimise and styles work as on the map.
 // Loaded after app.js and uses its globals (state, api, VIEW, h, pet, icon, kbd, P, T, petColor, card, emote,
 // sessionMenu, closeMenu, bubbleOf, bubbleSig, seenBubbles, dockWord, WAIT_LABEL, boardSquare, systemDark).
 (function () {
@@ -80,6 +82,7 @@
   const parentOf = (id) => { for (const [p, l] of Object.entries(kidMap())) if (l.includes(id)) return p; return null; };
   const layoutOf = (id) => ((state.ui.world && state.ui.world.layout) || {})[id] || 'row';
   const subtree = (id) => [id, ...kidsOf(id).flatMap(subtree)];
+  const cardsOn = () => !!(state && state.ui.world && state.ui.world.look === 'cards'); // the toolbar's Pets | Cards
   const spotOf = (key) => localSpots.get(key) || ((state.ui.world && state.ui.world.spots) || {})[key];
   // The world as shown: with what you just moved, before main sends it back.
   const viewNow = (w) => ({ ...w, rooms: { ...(w.rooms || {}), ...Object.fromEntries(localRects) }, hall: { ...(w.hall || {}), ...Object.fromEntries(localHall) } });
@@ -164,15 +167,14 @@
   // A room: its name bar, then its floor: its hall (its own pets, their desks and beds) and the rooms inside it.
   // o: what every room needs ({ all, names, minSet, allEnv, byId, w, allIds }); rect: where it is (on the map, or
   // in the floor of the room it is in); size: its px on the map at 100 %; depth: how deep inside rooms it is.
-  function roomEl(r, o, depth, rect, size) {
-    const mine = o.all.filter((c) => roomOf(c, o.allIds) === r.id);
-    const min = o.minSet.has(r.id);
+  // A room's name bar: on the map (drag it by this) and on its card (Cards).
+  function headOf(r, o, depth, mine, min) {
     const all = o.allEnv;
-    const kidIds = ((o.w.kids || {})[r.id] || []).filter((id) => !(hideTill && hideTill.id === id && hideTill.from === r.id) && o.byId.has(id));
-    const t = r.board && r.board.theme; // its board's style (Main's room has the window's own)
+    const flat = cardsOn();
     const waiting = mine.filter((c) => c.state === 'waiting').length;
     const fresh = mine.filter((c) => c.newcomer).length;
-    const head = h('header', { class: 'rhead', title: `${r.name}: drag to move this room${depth ? '' : ', or onto another room to put it inside'} · double-click: ${min ? 'open it' : 'minimise it'}`,
+    return h('header', { class: 'rhead', title: flat ? `${r.name} · double-click: ${min ? 'open it' : 'minimise it'}`
+      : `${r.name}: drag to move this room${depth ? '' : ', or onto another room to put it inside'} · double-click: ${min ? 'open it' : 'minimise it'}`,
       ondblclick: (e) => { if (!e.target.closest('.rbtn')) minimise(r.id, !min); } },
     square(r),
     roomRenaming && roomRenaming.id === r.id
@@ -184,7 +186,8 @@
         },
         onblur: () => endRoomRename(true) })
       : h('span', { class: 'rname' }, r.name),
-    fresh > 0 && h('span', { class: 'rnew', title: `${fresh} new: click its "New" tag to say where it lives` }, `${fresh} new`),
+    flat && depth > 0 && h('span', { class: 'rin', title: `${r.name} is inside ${nameOf(parentOf(r.id))}` }, `in ${nameOf(parentOf(r.id))}`),
+    fresh > 0 && h('span', { class: 'rnew', title: flat ? `${fresh} new: drag each onto the card it lives on (onto this one keeps it here)` : `${fresh} new: click its "New" tag to say where it lives` }, `${fresh} new`),
     waiting > 0 && h('span', { class: 'rwait', title: `${waiting} need${waiting > 1 ? '' : 's'} you` }, String(waiting)),
     h('span', { class: 'rcount', title: `${mine.length} session${mine.length === 1 ? '' : 's'}` }, String(mine.length)),
     h('button', { class: 'rbtn', title: 'More: rename, rooms inside, style, icon…', 'aria-label': `${r.name}: more`, onclick: (e) => roomMenu(e, r, min, all) }, icon('more')),
@@ -192,6 +195,14 @@
       onclick: () => minimise(r.id, !min) }, icon(min ? 'expand' : 'minimise')),
     !all && depth === 0 && h('button', { class: 'rbtn', title: 'Take this room out of this environment (it stays in the others)', 'aria-label': `Take ${r.name} out`,
       onclick: () => api.world({ op: 'envRemove', env: envId, room: r.id }) }, icon('close')));
+  }
+  function roomEl(r, o, depth, rect, size) {
+    const mine = o.all.filter((c) => roomOf(c, o.allIds) === r.id);
+    const min = o.minSet.has(r.id);
+    const all = o.allEnv;
+    const kidIds = ((o.w.kids || {})[r.id] || []).filter((id) => !(hideTill && hideTill.id === id && hideTill.from === r.id) && o.byId.has(id));
+    const t = r.board && r.board.theme; // its board's style (Main's room has the window's own)
+    const head = headOf(r, o, depth, mine, min);
     const look = t ? { 'data-palette': t.palette, 'data-look': t.look, 'data-mode': T.resolveMode(t, systemDark()) } : {};
     const menu = (e) => roomMenu(e, r, min, all);
     const cls = `room${r.board ? '' : ' home'}${depth ? ' kid' : ''}`;
@@ -274,20 +285,21 @@
     const inner = kidsOf(r.id).length > 0;
     const up = parentOf(r.id);
     const homes = rooms(state.ui).filter((x) => x.id !== up && R.canNest(kidMap(), r.id, x.id)); // rooms it can go into
+    const flat = cardsOn(); // Cards: no floors, so no layouts, desks or beds
     ctx = h('div', { class: 'ctxmenu wroom', role: 'menu', 'aria-label': r.name },
       h('div', { class: 'ctxhead' }, r.name),
       b && item('Rename', icon('pencil'), () => { roomRenaming = { id: r.id, value: r.name, focus: true }; window.renderWorld(); }),
       item(min ? 'Open it' : 'Minimise it (in this environment)', icon(min ? 'expand' : 'minimise'), () => minimise(r.id, !min)),
       !all && item('Take it out of this environment', icon('close'), () => api.world({ op: 'envRemove', env: envId, room: r.id })),
       h('div', { class: 'ctxsep' }),
-      inner && h('div', { class: 'ctxlabel' }, 'The rooms inside it'),
-      inner && h('div', { class: 'seg wlays' }, LAYS.map(([id, name, tip]) => h('button', { class: `segb${layoutOf(r.id) === id ? ' on' : ''}`, title: tip,
+      inner && !flat && h('div', { class: 'ctxlabel' }, 'The rooms inside it'),
+      inner && !flat && h('div', { class: 'seg wlays' }, LAYS.map(([id, name, tip]) => h('button', { class: `segb${layoutOf(r.id) === id ? ' on' : ''}`, title: tip,
         onclick: () => { closeMenu(); setLayout(r.id, id); } }, name))),
       homes.length > 0 && h('div', { class: 'ctxlabel' }, 'Put it inside'),
       homes.length > 0 && h('div', { class: 'wnestl' }, homes.map((x) => h('button', { class: 'wnestb', title: `Put ${r.name} inside ${x.name}`,
         onclick: () => { closeMenu(); api.world({ op: 'nest', env: envId, room: r.id, into: x.id }); } }, square(x), h('span', { class: 'wnestn' }, x.name)))),
       up && item('Take it out, onto the map', icon('up'), () => api.world({ op: 'nest', env: envId, room: r.id, into: null })),
-      item('Desks and beds back in rows', icon('bed'), () => api.world({ op: 'spotsReset', room: r.id })),
+      !flat && item('Desks and beds back in rows', icon('bed'), () => api.world({ op: 'spotsReset', room: r.id })),
       h('div', { class: 'ctxsep' }),
       h('div', { class: 'ctxlabel' }, b ? 'Style' : "Style (Main's)"),
       h('div', { class: 'wstyles' }, T.PRESETS.map((pr) => h('button', { class: `wstyle${t.palette === pr.palette && t.look === pr.look ? ' on' : ''}`,
@@ -358,7 +370,9 @@
     if (el) { el.focus(); if (caret != null) { try { el.setSelectionRange(caret, caret); } catch { /* not a text field */ } } }
   }
   // A pet's pet and colour (its menu): under its card when its pet is out here, else in Sessions.
+  const rowOut = (c) => cardsOn() && !!map.querySelector(`.wcard .card[data-k="${CSS.escape(c.key)}"]`); // its row is on a card here
   window.worldPetPick = (c) => {
+    if (rowOut(c)) { petFor = petFor === `deck:${c.key}` ? null : `deck:${c.key}`; window.renderWorld(); return; }
     if (elOf.has(c.key)) { petFor = `deck:${c.key}`; open = c.key; seenBubbles.set(c.key, bubbleSig(c)); window.renderWorld(); return; }
     sideOn = 'sessions';
     togglePetMenu(c, 'list');
@@ -366,11 +380,11 @@
 
   // A pet's prompts (its menu): under its card, when its pet is out here.
   window.worldQueue = (c) => {
-    if (!elOf.has(c.key)) return;
+    const row = rowOut(c);
+    if (!elOf.has(c.key) && !row) return;
     qFor = c.key;
     qNote = null;
-    open = c.key;
-    seenBubbles.set(c.key, bubbleSig(c));
+    if (!row) { open = c.key; seenBubbles.set(c.key, bubbleSig(c)); }
     focusAfterRender = `qnew:${c.key}`;
     render();
   };
@@ -471,26 +485,30 @@
   const lbl = (s) => h('span', { class: 'lbl' }, s); // hidden on a narrow screen (the button keeps its title)
   function tools(names, w, all, allIds, every) {
     const env = (w.envs || []).find((e) => e.id === w.env);
+    const flat = cardsOn();
     return [
-      h('span', { class: 'wbrand', title: 'Pet world. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
-        icon('fullscreen'), h('span', { class: 'wtl' }, 'Pet world')),
+      h('span', { class: 'wbrand', title: flat ? 'Pet world, as cards. Click a session: its chat · drag it onto another card to move it there · right-click: its menu'
+        : 'Pet world. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
+      icon('fullscreen'), h('span', { class: 'wtl' }, 'Pet world')),
       tabs(w, all, allIds),
       env && !env.all && h('div', { class: 'wadd' },
         h('button', { class: `wtbtn${adding ? ' on' : ''}`, title: 'Add a room to this environment', 'aria-expanded': adding ? 'true' : 'false',
           onclick: () => { adding = !adding; window.renderWorld(); } }, icon('plus'), lbl('Add room')),
         adding && h('div', { class: 'waddlist' }, picks(w, every, all, allIds))),
       h('span', { class: 'spacer' }),
-      h('div', { class: 'wzoom', role: 'group', 'aria-label': 'Zoom' },
+      h('div', { class: 'wlook', role: 'group', 'aria-label': 'Look' }, [['pets', 'Pets', 'Pets in their rooms (Cards: the rooms as cards)'], ['cards', 'Cards', 'The rooms as cards, like the normal view, still fullscreen']].map(([k, label, tip]) =>
+        h('button', { class: `wlookb${(k === 'cards') === flat ? ' on' : ''}`, title: tip, 'aria-pressed': (k === 'cards') === flat ? 'true' : 'false', 'data-look': k, onclick: () => setLook(k) }, label))),
+      !flat && h('div', { class: 'wzoom', role: 'group', 'aria-label': 'Zoom' },
         h('button', { class: 'wtbtn sq', title: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, icon('minus')),
         h('button', { class: 'wtbtn zpct', title: 'Back to 100 % (0)', onclick: () => zoomTo(1) }, `${Math.round(cam.z * 100)}%`),
         h('button', { class: 'wtbtn sq', title: 'Zoom in (+)', 'aria-label': 'Zoom in', onclick: () => zoomBy(1.25) }, icon('plus'))),
-      h('button', { class: 'wtbtn', title: 'Show every room (F)', onclick: fitAll }, icon('fit'), lbl('Fit')),
-      h('button', { class: 'wtbtn', title: 'Put every room back on a tidy grid, and the view back to 100 %',
+      !flat && h('button', { class: 'wtbtn', title: 'Show every room (F)', onclick: fitAll }, icon('fit'), lbl('Fit')),
+      !flat && h('button', { class: 'wtbtn', title: 'Put every room back on a tidy grid, and the view back to 100 %',
         onclick: () => { cam = { ...R.CAM }; applyCam(false, true); api.world({ op: 'tidy', env: envId }); } }, icon('layers'), lbl('Tidy rooms')),
-      h('button', { class: `wtbtn names${names ? ' on' : ''}`, 'aria-pressed': names ? 'true' : 'false',
+      !flat && h('button', { class: `wtbtn names${names ? ' on' : ''}`, 'aria-pressed': names ? 'true' : 'false',
         title: names ? 'Hide the names above the pets' : 'Show the names above the pets',
         onclick: () => api.world({ op: 'names', on: !names }) }, icon('tag'), lbl(names ? 'Names on' : 'Names off')),
-      h('button', { class: `wtbtn${arranging ? ' on' : ''}`, 'aria-pressed': arranging ? 'true' : 'false',
+      !flat && h('button', { class: `wtbtn${arranging ? ' on' : ''}`, 'aria-pressed': arranging ? 'true' : 'false',
         title: arranging ? 'Done moving beds and desks (Esc)' : 'Beds & desks: drag them where you like (idle pets sleep in their beds)',
         onclick: () => { arranging = !arranging; open = null; placing = null; window.renderWorld(); } }, icon('bed'), lbl(arranging ? 'Done' : 'Beds & desks')),
       h('span', { class: 'wsep' }),
@@ -504,6 +522,46 @@
       h('button', { class: 'wtbtn primary', title: 'Back to the normal view (Esc)', onclick: () => api.world({ op: 'close' }) },
         icon('fullscreenExit'), 'Back', kbd('Esc')),
     ];
+  }
+
+  function setLook(look) {
+    if ((look === 'cards') === cardsOn()) return;
+    open = null;
+    placing = null;
+    arranging = false;
+    closeMenu();
+    api.world({ op: 'look', look });
+  }
+
+  // ---- Cards: every room here as a card (the normal view's rows), the rooms inside one right after it ----
+  function cardsEl(top, o) {
+    const out = [];
+    const walk = (id, depth) => {
+      const r = o.byId.get(id);
+      if (!r) return;
+      out.push(cardEl(r, o, depth));
+      for (const k of (o.w.kids || {})[id] || []) walk(k, depth + 1);
+    };
+    top.forEach((id) => walk(id, 0));
+    return h('div', { class: 'wcards', 'data-scroll': 'wcards' }, out);
+  }
+  function cardEl(r, o, depth) {
+    const ui = state.ui;
+    const mine = o.all.filter((c) => roomOf(c, o.allIds) === r.id);
+    const min = o.minSet.has(r.id);
+    const t = r.board && r.board.theme;
+    const look = t ? { 'data-palette': t.palette, 'data-look': t.look, 'data-mode': T.resolveMode(t, systemDark()) } : {};
+    let list = null;
+    if (!min) { // as on the normal view's card: grouped, folded, one project's header left out (it would repeat)
+      let items = G.fold(G.arrange(mine, ui.groupBy, { all: state.cards, groups: ui.groups, folderOrder: ui.folderOrder, names: ui.projectNames }), ui.folded);
+      if (items.filter((it) => it.type === 'header').length === 1 && !items.some((it) => it.folded)) items = items.filter((it) => it.type !== 'header');
+      list = h('div', { class: 'list', 'data-scroll': `wc:${r.id}` }, items.length
+        ? items.map((it) => (it.type === 'header' ? groupHeader(it, false, ui.groupBy)
+          : withPetMenu(it.type === 'ghost' ? ghostRow(it.card, it.depth, it) : card(it.card, it.depth, it), it.card, it.depth, 'deck')))
+        : h('div', { class: 'empty' }, 'No one here right now. Drag a session onto this card.'));
+    }
+    return h('section', { class: `panel wcard${r.board ? '' : ' home'}${min ? ' min' : ''}${depth ? ' kid' : ''}`, 'data-room': r.id, ...look,
+      oncontextmenu: (e) => roomMenu(e, r, min, o.allEnv) }, headOf(r, o, depth, mine, min), list);
   }
 
   window.renderWorld = function () {
@@ -520,6 +578,8 @@
       showTab = true;
     }
     const names = w.names !== false;
+    const flat = cardsOn();
+    if (flat) { open = null; placing = null; arranging = false; } // the map's own: not on the cards
     const every = allRooms(ui);
     caughtNew(w, every);
     const allIds = new Set(every.map((r) => r.id)); // where a session is: its board, whether or not it is here
@@ -552,9 +612,30 @@
     const typing = renaming && document.activeElement instanceof HTMLInputElement && bar.contains(document.activeElement);
     if (!typing) { bar.replaceChildren(...tools(names, w, all, allIds, every).filter(Boolean)); fitBar(); } // replaceChildren would show false as text
     root.classList.toggle('arranging', arranging);
+    root.classList.toggle('cards', flat);
+    root.classList.toggle('sideopen', !!sideOn); // the cards make room for the side card
     const focusKey = document.activeElement && document.activeElement.closest && document.activeElement.closest('.wpet') ? document.activeElement.dataset.k : null;
     floors.clear(); // only the floors shown here: pets elsewhere wait
     lays.clear();
+    if (flat) { // the cards are rebuilt: keep each list's scroll, and what you type (and where)
+      const scrolls = new Map([...map.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]));
+      const a = document.activeElement;
+      const typed = a && map.contains(a) && a.dataset ? a.dataset.focus : null;
+      const caret = typed ? a.selectionStart : null;
+      const o = { all, names, minSet, allEnv: !!(w.envs || []).find((e) => e.id === w.env && e.all), byId, w, allIds };
+      map.replaceChildren(cardsEl(top, o), ...[emptyEl(w, every, all, allIds)].filter(Boolean));
+      for (const el of map.querySelectorAll('[data-scroll]')) if (scrolls.has(el.dataset.scroll)) el.scrollTop = scrolls.get(el.dataset.scroll);
+      const edit = roomRenaming && roomRenaming.focus && map.querySelector('input.redit');
+      if (edit) { roomRenaming.focus = false; edit.focus(); edit.select(); } else {
+        const el = typed && map.querySelector(`[data-focus="${CSS.escape(typed)}"]`);
+        if (el) { el.focus(); if (caret != null) { try { el.setSelectionRange(caret, caret); } catch { /* not a text field */ } } }
+      }
+      renderSide();
+      elOf.clear();
+      deskEls.clear();
+      bedEls.clear();
+      return;
+    }
     const o = { all, names, minSet, allEnv: !!(w.envs || []).find((e) => e.id === w.env && e.all), byId, w, allIds };
     plane.replaceChildren(...top.map((id) => { const rect = rectOf(id); return roomEl(byId.get(id), o, 0, rect, { w: rect.w * box.width, h: rect.h * box.height }); }));
     map.replaceChildren(plane, ...[popEl(all), placeEl(all, every), emptyEl(w, every, all, allIds)].filter(Boolean));
@@ -754,6 +835,7 @@
     applyCam(true, true);
   }
   map.addEventListener('wheel', (e) => {
+    if (cardsOn()) return; // the cards scroll
     if (!cam || (e.target instanceof Element && e.target.closest('.wpop, .chatwrap'))) return; // the card / chat scrolls itself
     e.preventDefault();
     if (drag && drag.kind !== 'pan') return;
@@ -779,6 +861,7 @@
       e.preventDefault();
       return;
     }
+    if (cardsOn()) return; // no camera on the cards
     if (k === '+' || k === '=') zoomBy(1.25);
     else if (k === '-' || k === '_') zoomBy(1 / 1.25);
     else if (k === '0') zoomTo(1);
@@ -906,6 +989,20 @@
     const p = press;
     press = null;
     closeMenu();
+    if (p.kind === 'row') { // Cards: a session's row, to another card
+      const el = map.querySelector(`.wcard .card[data-k="${CSS.escape(p.key)}"]`);
+      const from = el && el.closest('.wcard');
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const theme = Object.fromEntries(['palette', 'look', 'mode'].filter((k) => from.dataset[k]).map((k) => [`data-${k}`, from.dataset[k]]));
+      const fly = h('div', { class: 'wfly', ...theme, style: `width:${r.width}px;left:${r.left}px;top:${r.top}px` }, el.cloneNode(true));
+      root.append(fly);
+      el.classList.add('lifted');
+      document.documentElement.classList.add('carrying');
+      drag = { ...p, el, fly, from: from.dataset.room, dx: r.left - p.x, dy: r.top - p.y };
+      step(e);
+      return;
+    }
     if (p.kind === 'pan') {
       drag = { ...p, cam0: { ...cam }, box: map.getBoundingClientRect() };
       document.documentElement.classList.add('panning');
@@ -968,8 +1065,18 @@
     }
     step(e);
   }
+  const cardAt = (x, y) => { const t = document.elementFromPoint(x, y); return t && t.closest('.wcard[data-room]'); };
   function step(e) {
     const d = drag;
+    if (d.kind === 'row') {
+      d.fly.style.left = `${e.clientX + d.dx}px`;
+      d.fly.style.top = `${e.clientY + d.dy}px`;
+      const over = cardAt(e.clientX, e.clientY);
+      for (const x of map.querySelectorAll('.wcard.target')) if (x !== over) x.classList.remove('target');
+      if (over) over.classList.add('target');
+      showHint(over ? (over.dataset.room === d.from ? 'Keep it here' : `Move to ${nameOf(over.dataset.room)}`) : '', e.clientX, e.clientY);
+      return;
+    }
     if (d.kind === 'pan') {
       cam = R.clampCam({ ...d.cam0, x: d.cam0.x + (e.clientX - d.x) / d.box.width, y: d.cam0.y + (e.clientY - d.y) / d.box.height });
       applyCam(false);
@@ -1031,6 +1138,13 @@
     if (d.kind === 'pan') {
       if (cancel) cam = d.cam0;
       applyCam(true);
+    } else if (d.kind === 'row') {
+      d.fly.remove();
+      d.el.classList.remove('lifted');
+      const over = !cancel && cardAt(e.clientX, e.clientY);
+      for (const x of map.querySelectorAll('.wcard.target')) x.classList.remove('target');
+      const c = pets().find((x) => x.key === d.key);
+      if (over && c && (over.dataset.room !== d.from || c.newcomer)) { missed = false; settle(c, over.dataset.room); return; } // onto its own card: a new one stays
     } else if (d.kind === 'pet') {
       d.fly.remove();
       d.el.classList.remove('ghosting');
@@ -1118,6 +1232,11 @@
     if (drag || !state || !cam) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest('.wpop, .ctxmenu, .wempty, .chatwrap')) return;
+    if (cardsOn()) {
+      const row = e.button === 0 && t.closest('.wcard .card[data-k]');
+      if (row && !t.closest('button, input, textarea, select, a, .qbox, .waitbox, .petpop')) press = { kind: 'row', key: row.dataset.k, x: e.clientX, y: e.clientY, pid: e.pointerId };
+      return;
+    }
     if (e.button === 1) { press = { kind: 'pan', x: e.clientX, y: e.clientY, pid: e.pointerId }; return; } // middle button: look around
     if (e.button !== 0 || t.closest('.dinfo, .patme, .rbtn, input, .wnew')) return;
     const fu = arranging && t.closest('.wdesk[data-desk], .wbed[data-bed]');
@@ -1164,5 +1283,5 @@
     if (arranging) { arranging = false; window.renderWorld(); return; }
     api.world({ op: 'close' });
   });
-  window.addEventListener('resize', () => { if (state) window.renderWorld(); });
+  window.addEventListener('resize', () => { showTab = true; if (state) window.renderWorld(); }); // a narrower bar: the open tab stays in sight
 })();

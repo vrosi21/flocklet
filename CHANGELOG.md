@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1
+
+- Pets | Cards in the pet world's bar: the same rooms as cards, the normal view's rows in a grid, without leaving
+  fullscreen. Each card wears its board's style; a room inside another comes right after it ("in Alpha").
+- On the cards: drag a session onto another card to move it there (Esc while carrying keeps it where it was), click
+  it for its chat, right-click it for its menu. A room's menu, rename, minimise and Sessions / Settings work as on
+  the map; the map's own tools (zoom, Fit, Tidy rooms, Names, Beds & desks) step aside.
+- The look you pick is kept: the pet world opens in it next time.
+
 ## 0.9.0
 
 - Beds: every pet has a bed as well as a desk. An idle or asleep session's pet walks to its bed and sleeps under a
