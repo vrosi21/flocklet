@@ -1,4 +1,4 @@
-// Pet world life: where each pet goes, by what its session does (world.js moves them, one frame at a time).
+// Fullscreen life: where each pet goes, by what its session does (world.js moves them, one frame at a time).
 // Working: to its desk, and types. Thinking: paces in front of its desk. Waiting: steps toward you and jumps.
 // Done: celebrates, then wanders. Idle, asleep or out of usage: to its bed, and sleeps (without a bed: wanders and
 // rests). Stopped with an error: stays.

@@ -19,12 +19,15 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   In the sidebar, tabs switch the main card between Main and its boards (+ makes a new one), and toggles show or
   hide boards in their own windows. Drop a session on a tab or toggle to move it there. Boards get an icon, can be
   pet docks too, and join side by side or stack when you drop them next to each other.
-- **Pet world**: a fullscreen mode (the four-corner button in the sidebar) where every board is a room and your
+- **Full screen**: the four-corner button in the sidebar opens a Flocklet where every board is a room and your
   sessions are pets at their desks: they type while working, pace while thinking, step up and jump when they need
   you, and their subagents trail along. When one session messages another, its pet walks over to chat (or sends a
   letter to another room). Drag pets between rooms to move sessions; place rooms anywhere, pan and zoom; each room
   wears its board's style. Environments are tabs with the rooms you pick, each with its own layout; minimise rooms
   to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back.
+- **Your other computers**: add one in Settings by the name you give ssh, and the Claude sessions running there show up
+  too, in the room of the same project. Click one that has Remote Control on to open it on claude.ai. Sessions on this
+  PC that you can go on with from your phone carry a little phone.
 - **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
   so you can see what you still have to look at.
 - **Line up prompts, or send one now**: give a session its next prompts. Next ones go in by themselves, one each time
@@ -47,14 +50,17 @@ Requires Windows 10/11 and the Claude desktop app with Claude Code.
 
 ## How it works and what it touches
 
-Everything stays on your computer.
+Everything stays on your computers.
 
 - On start, Flocklet adds HTTP hooks to `~/.claude/settings.json` (a backup is made first) that send
   session events to `127.0.0.1:4777` with a random token; on quit it removes them again.
 - It reads Claude's local session files to list your sessions and their parent/child links, and a session's
   transcript when you open its chat.
 - Flocklet never reads your Claude login and never contacts Anthropic; its only network traffic is the
-  GitHub update check.
+  GitHub update check, and SSH to other computers if you add them.
+- For a computer you add in Settings, it runs `ssh <name>` with your own SSH setup (keys only, it never asks for a
+  password) and reads Claude Code's session files there (`~/.claude/sessions`): names, folders and status. It writes
+  and installs nothing there.
 - Answers you give in the panel go back only to the waiting Claude Code session.
 - Prompts you line up stay in Flocklet's settings on your computer. When that session's turn ends, Flocklet's hook
   hands the next one to it (Claude shows it as a Stop hook message); a message you send now goes in after its next

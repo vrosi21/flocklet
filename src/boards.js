@@ -2,7 +2,7 @@
 // Main is the default board (id null). A board holds projects and groups (rules: their sessions show on it)
 // and single sessions you moved (cfg.sessionBoard, which beats the rules). A session is on one board only.
 // Pure rules, kept apart from Electron so they can be tested.
-const { folderKey } = require('../renderer/grouping');
+const { folderKey, folderName } = require('../renderer/grouping');
 
 const BOARD_RE = /^b_[0-9a-f]{8}$/;
 // Icons a board can have instead of its first letter (renderer/icons.js draws them).
@@ -42,6 +42,14 @@ function uniqueName(boards, name) {
   for (let n = 2; ; n += 1) if (!taken.has(`${name} ${n}`.toLowerCase())) return `${name} ${n}`;
 }
 
+// The board whose project rule covers this session. Another computer keeps its projects elsewhere: there, a project's
+// folder counts by its name, so its sessions join the same board as that project's sessions here.
+function projectBoard(c, boards) {
+  const fk = folderKey(c.cwd);
+  return boards.find((b) => b.projects.includes(fk))
+    || (c.remote && c.cwd && boards.find((b) => b.projects.some((p) => p && folderName(p) === folderName(fk)))) || null;
+}
+
 function normalizeSessionBoard(map, boards) {
   const ids = new Set(boards.map((b) => b.id));
   const out = {};
@@ -59,8 +67,7 @@ function place(cards, { boards = [], sessionBoard = {} } = {}) {
   const rule = (c) => {
     const g = c.groupId && boards.find((b) => b.groups.includes(c.groupId));
     if (g) return g.id;
-    const fk = folderKey(c.cwd);
-    const p = boards.find((b) => b.projects.includes(fk));
+    const p = projectBoard(c, boards);
     return p ? p.id : null;
   };
   const own = (c) => { const s = sessionBoard[c.key]; return s === 'main' ? 'main' : s && ids.has(s) ? s : undefined; };
@@ -80,12 +87,12 @@ function place(cards, { boards = [], sessionBoard = {} } = {}) {
 }
 
 // The sessions with no room of their own: not moved by you (nor their parent), and no group or project rule puts
-// them on a board. They are on Main only because nothing else says where (the pet world asks you where they live).
+// them on a board. They are on Main only because nothing else says where (the fullscreen Flocklet asks you where they live).
 function unplaced(cards, { boards = [], sessionBoard = {} } = {}) {
   const ids = new Set(boards.map((b) => b.id));
   const byHost = new Map(cards.filter((c) => c.hostId).map((c) => [c.hostId, c]));
   const own = (c) => { const s = sessionBoard[c.key]; return s === 'main' || (s && ids.has(s)); };
-  const rule = (c) => (c.groupId && boards.some((b) => b.groups.includes(c.groupId))) || boards.some((b) => b.projects.includes(folderKey(c.cwd)));
+  const rule = (c) => (c.groupId && boards.some((b) => b.groups.includes(c.groupId))) || !!projectBoard(c, boards);
   const out = new Set();
   for (const c of cards) {
     if (own(c) || rule(c)) continue;

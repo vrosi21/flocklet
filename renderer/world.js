@@ -1,4 +1,4 @@
-// Pet world: a fullscreen mode in its own window (?view=world). Every board is a room, plus Main's; a board's
+// The fullscreen Flocklet ("world" in the code), in its own window (?view=world). Every board is a room, plus Main's; a board's
 // sessions are pets in its room, with their names above them (the toolbar hides them). Click a pet: its chat.
 // Its arrow or right-click: its card. Drag a pet to another room and its session moves to that board, so the
 // normal view shows the same change. Drag a room by its name to move it, by its corner to resize it; main.js
@@ -122,7 +122,7 @@
     const b = bubbleOf(c);
     const kids = Math.max(0, c.subagents || 0);
     const unseen = b && seenBubbles.get(c.key) !== bubbleSig(c);
-    const word = c.state === 'waiting' && c.waiting ? (WAIT_LABEL[c.waiting.kind] || 'Needs you') : dockWord(c);
+    const word = c.state === 'waiting' && c.waiting ? (WAIT_LABEL[c.waiting.kind] || 'Needs you') : dockWord(c) + (c.remote ? `, on ${c.remote}` : '');
     const on = open === c.key;
     return h('div', { class: `wpet ${c.state} ${looks(p)}${c.limited ? ' limited' : ''}${on ? ' on' : ''}${c.canJump ? ' canjump' : ''}`,
       style: `${petColor(c)};left:${pct(p.x)};top:${pct(p.y)};z-index:${zOf(p)}`, 'data-k': c.key, role: 'button', tabindex: '0',
@@ -132,7 +132,7 @@
       onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(c); } },
       onmouseenter: () => { if (!drag) markSeen(c); },
       oncontextmenu: (e) => sessionMenu(e, c, 'world') },
-    names && h('span', { class: 'wname' }, c.name),
+    names && h('span', { class: 'wname' }, whereMark(c, true), c.name),
     h('span', { class: 'wbody' },
       c.newcomer && h('button', { class: `wnew${placing === c.key ? ' on' : ''}`, title: 'New here: where does it live?', 'aria-label': `${c.name} is new: where does it live?`,
         'aria-expanded': placing === c.key ? 'true' : 'false',
@@ -487,9 +487,9 @@
     const env = (w.envs || []).find((e) => e.id === w.env);
     const flat = cardsOn();
     return [
-      h('span', { class: 'wbrand', title: flat ? 'Pet world, as cards. Click a session: its chat · drag it onto another card to move it there · right-click: its menu'
-        : 'Pet world. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
-      icon('fullscreen'), h('span', { class: 'wtl' }, 'Pet world')),
+      h('span', { class: 'wbrand', title: flat ? 'Flocklet, as cards. Click a session: its chat · drag it onto another card to move it there · right-click: its menu'
+        : 'Flocklet. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
+      icon('fullscreen'), h('span', { class: 'wtl' }, 'Flocklet')),
       tabs(w, all, allIds),
       env && !env.all && h('div', { class: 'wadd' },
         h('button', { class: `wtbtn${adding ? ' on' : ''}`, title: 'Add a room to this environment', 'aria-expanded': adding ? 'true' : 'false',

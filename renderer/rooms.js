@@ -1,4 +1,4 @@
-// Pet world (a fullscreen mode): one room per board, plus Main's, on a canvas you pan and zoom. Rooms are kept as
+// The fullscreen Flocklet ("world" in the code): one room per board, plus Main's, on a canvas you pan and zoom. Rooms are kept as
 // fractions of the screen (x, y, w, h; 0..1 is the first screen), so they keep their place on any screen size; they
 // can go anywhere within SPAN screens of it. The camera (cam) is where you look: x, y = where the first screen's
 // top-left corner shows (fractions of the screen), z = zoom. Environments are the world's tabs: each has its own

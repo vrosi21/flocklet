@@ -1,3 +1,4 @@
-- **Pets | Cards** in the pet world: switch to cards (the normal view's rows, a card per room) without leaving fullscreen, and back.
-- **Drag a session onto another card** to move it there. Its chat, menu and prompts work as in the normal view.
-- The pet world opens in the look you picked last.
+- **Your other computers**: Settings → Other computers, type the name you give ssh. The Claude sessions running there show up as pets too: working, needs you, done. Click one with Remote Control on to open it on claude.ai.
+- **They find their room**: a session joins the room of the same project here. When that computer is asleep, its pets rest and say "away".
+- **Remote Control here**: a little phone marks the sessions you can go on with from your phone.
+- "Pet world" is now simply **Flocklet**, full screen.

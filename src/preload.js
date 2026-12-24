@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('agentdeck', {
   world: (op) => ipcRenderer.send('ui:world', op),
   projectName: (key, name) => ipcRenderer.send('ui:projectName', String(key), String(name || '')),
   sessionName: (key, name) => ipcRenderer.send('ui:sessionName', String(key), String(name || '')),
+  remote: (op) => ipcRenderer.send('ui:remote', op),
   queue: (op) => ipcRenderer.send('ui:queue', op),
   chat: (key) => ipcRenderer.invoke('ui:chat', String(key)),
   sessionMenu: (key, dock) => ipcRenderer.send('ui:sessionMenu', String(key), !!dock),

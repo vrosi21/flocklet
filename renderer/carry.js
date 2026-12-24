@@ -10,7 +10,7 @@
 // emote, carryHold, afterRender, renderMissed, petFor, menuFor).
 (function () {
   if (VIEW === 'carry') { carryPage(); return; }
-  if (VIEW === 'world') return; // the pet world has its own drags (world.js)
+  if (VIEW === 'world') return; // fullscreen has its own drags (world.js)
   const START_PX = 6; // a press that moves less than this is a click
   const NEST_H = 46; // the landing spot in the panel, while you carry
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

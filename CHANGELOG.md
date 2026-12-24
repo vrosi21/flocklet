@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0
+
+- Other computers (Settings): type the name you give ssh, and the Claude sessions running there show up like the rest,
+  with a laptop by their name: working, needs you, done, idle. A click opens one that has Remote Control on at its
+  claude.ai page. Up to five computers, Linux or Mac.
+- They join the room (board) of the same project here, by its folder's name; one with no room asks where it lives.
+- When that computer is asleep or away its sessions rest and say "away"; Flocklet keeps trying and picks them up again.
+  Settings says why when it cannot connect. Remove a computer and its sessions leave Flocklet (they keep running there).
+- How: Flocklet reads Claude Code's own small status files over your own SSH, without a password prompt. Nothing is
+  installed or written there, and no Claude login is read. Not from here: answering, reading the chat and lining up
+  prompts, which need Flocklet's hooks.
+- Remote Control on a session of this PC: a little phone by its name. A terminal session with it on opens with a click.
+- "Pet world" is now simply Flocklet, full screen.
+- Fix: a session that stopped waiting and ended at once kept an old finish time, so it could miss "to review".
+
 ## 0.9.1
 
 - Pets | Cards in the pet world's bar: the same rooms as cards, the normal view's rows in a grid, without leaving

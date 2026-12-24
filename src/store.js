@@ -1,8 +1,9 @@
 // Session state for AgentDeck. Pure Node (no Electron) so it can be unit-tested.
 //
-// Two inputs are merged here:
+// These are merged here:
 //   applyRegistry(list) - snapshots of ~/.claude/sessions/<pid>.json (title, desktop id, busy/idle/waiting)
 //   applyHook(ev)       - Claude Code hook payloads POSTed to the local server
+//   applyRemote(host, list) - the same registry entries from another computer of yours (remote.js); no hooks there
 // snapshot() turns it into the view model the overlay renders.
 //
 // Each session keeps a queue of "waits" (things blocked on the user). A wait created from a held
@@ -11,7 +12,8 @@
 const { describeTool, describePermission, clip } = require('./describe');
 const { permissionSuggestions, questionsOf } = require('./decisions');
 const Talk = require('./talk');
-const TALK_KEEP_MS = 45e3; // a talk shows in the pet world if it happened this recently
+const { WEB_ID_RE } = require('./remote');
+const TALK_KEEP_MS = 45e3; // a talk shows in the fullscreen Flocklet if it happened this recently
 
 const FORGET_MS = 10 * 60e3;
 const LIMIT_RE = /rate.?limit|usage.?limit|limit (reached|resets)|out of (extra )?usage|quota|max_tokens_per|overloaded_limit/i;     // sessions gone from the registry are dropped after this
@@ -21,6 +23,8 @@ function blank(id) {
     id, hostId: null, regName: null, desktopTitle: null, cwd: null, entrypoint: null,
     inRegistry: false, inDesktop: false, parentHostId: null, lastActivityAt: 0,
     onDeck: false,          // shown as a card until the user clicks X
+    webId: null,            // under Remote Control: its id on claude.ai
+    remote: null, inRemote: false, offline: false, // on another computer: which, its process runs, it is out of reach
     transcriptPath: null, context: null, // { tokens, pct, window, model }
     state: 'idle',          // idle | working | waiting | done | error
     activity: null, turnStartedAt: 0, lastEventAt: 0, doneAt: 0,
@@ -47,6 +51,7 @@ class SessionStore {
   constructor({ now = () => Date.now(), onRelease = () => {} } = {}) {
     this.sessions = new Map();
     this.pendingDeck = new Set(); // deck keys restored from disk, applied when the session shows up
+    this.closed = new Set(); // sessions on other computers whose card you closed (they come up by themselves otherwise)
     this.now = now;
     this.onRelease = onRelease;
     this.listeners = new Set();
@@ -102,7 +107,7 @@ class SessionStore {
   // Where a card's transcript is: from its hooks, or named the way Claude Code names it.
   transcriptOf(key, projectsDir, join) {
     for (const r of this.sessions.values()) {
-      if (r.hostId !== key && r.id !== key) continue;
+      if ((r.hostId !== key && r.id !== key) || r.remote) continue;
       if (r.transcriptPath) return r.transcriptPath;
       if (r.cwd && !r.id.startsWith('local_')) return join(projectsDir, r.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${r.id}.jsonl`);
     }
@@ -113,7 +118,7 @@ class SessionStore {
   contextTargets(projectsDir, join) {
     const out = [];
     for (const r of this.sessions.values()) {
-      if (!r.onDeck) continue;
+      if (!r.onDeck || r.remote) continue;
       let file = r.transcriptPath;
       if (!file && r.cwd && !r.id.startsWith('local_')) file = join(projectsDir, r.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${r.id}.jsonl`);
       if (file) out.push({ id: r.id, file });
@@ -125,17 +130,19 @@ class SessionStore {
     const r = this.sessions.get(id);
     if (!r) return;
     r.onDeck = false;
-    if (!r.inDesktop && !r.inRegistry) this._forget(r);
+    if (r.remote) this.closed.add(r.id);
+    if (!r.inDesktop && !r.inRegistry && !r.inRemote) this._forget(r);
     this._emit();
   }
 
   // Cards survive restarts: keys are desktop ids where known (CLI ids change on restart).
   deckKeys() {
-    return [...this.sessions.values()].filter((r) => r.onDeck).map((r) => r.hostId || r.id).sort();
+    return [...[...this.sessions.values()].filter((r) => r.onDeck).map((r) => r.hostId || r.id),
+      ...[...this.closed].slice(-200).map((id) => `-${id}`)].sort(); // "-": closed by you, on another computer
   }
 
   restoreDeck(keys) {
-    for (const k of keys || []) if (typeof k === 'string') this.pendingDeck.add(k);
+    for (const k of keys || []) if (typeof k === 'string') { if (k[0] === '-') this.closed.add(k.slice(1)); else this.pendingDeck.add(k); }
     for (const r of this.sessions.values()) this._claimDeck(r);
     this._emit();
   }
@@ -169,35 +176,85 @@ class SessionStore {
       const r = this._get(e.sessionId);
       r.inRegistry = true;
       if (e.hostSessionId) { r.hostId = e.hostSessionId; this._dedupeHost(r); this._claimDeck(r); }
-      r.regName = e.name || r.regName;
-      r.cwd = e.cwd || r.cwd;
+      r.remote = null; // it runs here now
+      r.inRemote = false;
+      r.offline = false;
       r.entrypoint = e.entrypoint || r.entrypoint;
-      const changedAt = e.statusUpdatedAt || 0;
-      if (e.status === 'busy' && (r.state === 'idle' || ((r.state === 'done' || r.state === 'error') && changedAt > r.doneAt))) {
-        // Busy before we heard any hook (widget started mid-turn, or a turn started by the app itself).
-        r.state = 'working';
-        r.turnStartedAt = changedAt || at;
-        r.activity = r.activity || 'Working…';
-        r.onDeck = true;
-      } else if (e.status === 'idle' && r.state === 'working' && changedAt > r.lastEventAt) {
-        // Turn ended and we missed Stop (e.g. widget was restarted).
-        r.state = r.lastMessage ? 'done' : 'idle';
-        r.doneAt = changedAt;
-        r.activity = null;
-      } else if (e.status === 'waiting' && !r.waits.length) {
-        // The registry knows the session is blocked on you even if we missed the hook.
-        this._addWait(r, { requestId: null, kind: 'input', tool: null, toolUseId: null, since: changedAt || at,
-          title: 'Waiting for you in Claude', detail: '', fromRegistry: true });
-      }
-      if (e.status !== 'waiting' && this._removeWaits(r, (w) => w.fromRegistry) && !r.waits.length) {
-        r.state = e.status === 'busy' ? 'working' : r.lastMessage ? 'done' : 'idle';
-      }
+      this._applyEntry(r, e, at);
     }
     for (const [id, r] of this.sessions) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || r.remote) continue;
       r.inRegistry = false;
+      r.webId = null; // Remote Control ends with its process
       if (!r.inDesktop && !r.onDeck && at - r.lastEventAt > FORGET_MS) this._forget(r);
     }
+    this._emit();
+  }
+
+  // What a registry entry says about its session, here or on another computer.
+  _applyEntry(r, e, at) {
+    r.regName = e.name || r.regName;
+    r.cwd = e.cwd || r.cwd;
+    r.webId = WEB_ID_RE.test(e.bridgeSessionId) ? e.bridgeSessionId : null;
+    const changedAt = e.statusUpdatedAt || 0;
+    if (e.status === 'busy' && (r.state === 'idle' || ((r.state === 'done' || r.state === 'error') && changedAt > r.doneAt))) {
+      // Busy before we heard any hook (widget started mid-turn, or a turn started by the app itself).
+      r.state = 'working';
+      r.turnStartedAt = changedAt || at;
+      r.activity = r.activity || 'Working…';
+      r.onDeck = true;
+    } else if (e.status === 'idle' && r.state === 'working' && changedAt > r.lastEventAt) {
+      // Turn ended and we missed Stop (e.g. widget was restarted).
+      r.state = r.lastMessage || r.remote ? 'done' : 'idle';
+      r.doneAt = changedAt;
+      r.activity = null;
+    } else if (e.status === 'waiting' && !r.waits.length) {
+      // The registry knows the session is blocked on you even if we missed the hook.
+      this._addWait(r, { requestId: null, kind: 'input', tool: null, toolUseId: null, since: changedAt || at,
+        title: 'Waiting for you in Claude', detail: '', fromRegistry: true });
+    }
+    if (e.status !== 'waiting' && this._removeWaits(r, (w) => w.fromRegistry) && !r.waits.length) {
+      r.state = e.status === 'busy' ? 'working' : r.lastMessage || r.remote ? 'done' : 'idle';
+      if (r.state !== 'working') Object.assign(r, { doneAt: changedAt || at, activity: null });
+    }
+  }
+
+  // The sessions running on another computer of yours; null: out of reach. They come up as cards by themselves (you
+  // started them there, or from your phone) until you close one; it is back when it does something.
+  applyRemote(host, list) {
+    const at = this.now();
+    if (!list) {
+      for (const r of this.sessions.values()) if (r.remote === host) r.offline = true; // what it did is kept for its return
+      this._emit();
+      return;
+    }
+    const seen = new Set();
+    for (const e of list) {
+      if (!e || !e.sessionId) continue;
+      const known = this.sessions.get(e.sessionId);
+      if (known && !known.remote && (known.inRegistry || known.inDesktop)) continue; // it is this computer's
+      seen.add(e.sessionId);
+      const r = this._get(e.sessionId);
+      const fresh = !r.inRemote;
+      Object.assign(r, { remote: host, inRemote: true, offline: false, entrypoint: 'remote' });
+      this._applyEntry(r, e, at);
+      if (r.state === 'working' || r.state === 'waiting') { r.onDeck = true; this.closed.delete(r.id); }
+      else if (fresh && !this.closed.has(r.id)) r.onDeck = true;
+    }
+    for (const r of [...this.sessions.values()]) {
+      if (r.remote !== host || seen.has(r.id)) continue;
+      this.closed.delete(r.id); // it ended there: like a terminal session here, its card stays until you close it
+      Object.assign(r, { inRemote: false, offline: false, webId: null, activity: null });
+      this._removeWaits(r, () => true);
+      if (r.state === 'working') r.state = 'idle';
+      if (!r.onDeck) this._forget(r);
+    }
+    this._emit();
+  }
+
+  // You took this computer off the list: its sessions go.
+  dropRemote(host) {
+    for (const r of [...this.sessions.values()]) if (r.remote === host) this._forget(r);
     this._emit();
   }
 
@@ -412,18 +469,23 @@ class SessionStore {
     const cards = [];
     for (const r of this.sessions.values()) {
       const active = r.onDeck;
-      const w = r.waits[0];
+      const state = r.offline ? 'idle' : r.state; // out of reach: it rests until it can be seen again
+      const w = r.offline ? null : r.waits[0];
       cards.push({
         id: r.id,
         key: r.hostId || r.id, // stable across restarts: used for pins and groups
-        hostId: r.hostId,
+        hostId: r.hostId || r.webId, // where a click goes: its chat in Claude's app, or its page on claude.ai
+        web: !r.hostId && !!r.webId,
+        remoteControl: !!r.webId && !r.offline,
+        remote: r.remote,
+        offline: r.offline,
         name: r.desktopTitle || r.regName || (r.cwd ? r.cwd.split(/[\\/]/).filter(Boolean).pop() : null) || r.id.slice(0, 8),
         parentHostId: r.parentHostId,
         lastActivityAt: Math.max(r.lastActivityAt, r.lastEventAt),
         cwd: r.cwd,
-        state: r.state,
-        activity: r.activity,
-        progress: r.state === 'idle' ? null : SessionStore.progressOf(r.plan),
+        state,
+        activity: r.offline ? null : r.activity,
+        progress: state === 'idle' ? null : SessionStore.progressOf(r.plan),
         waiting: w ? {
           id: w.requestId, kind: w.kind, title: w.title, detail: w.detail,
           actionable: !!w.requestId && (w.kind === 'permission' || w.kind === 'question'),
@@ -432,12 +494,12 @@ class SessionStore {
         moreWaiting: Math.max(0, r.waits.length - 1),
         lastMessage: r.lastMessage,
         error: r.error,
-        limited: !!r.limited && r.state === 'error',
-        since: r.state === 'working' || r.state === 'waiting' ? (w ? w.since : r.turnStartedAt) : r.doneAt,
+        limited: !!r.limited && state === 'error',
+        since: state === 'working' || state === 'waiting' ? (w ? w.since : r.turnStartedAt) : r.doneAt,
         subagents: r.subagents,
         context: r.context,
-        canJump: !!r.hostId,
-        terminal: !!r.entrypoint && r.entrypoint !== 'claude-desktop',
+        canJump: !!(r.hostId || r.webId),
+        terminal: !!r.entrypoint && r.entrypoint !== 'claude-desktop' && !r.remote,
         hue: hueOf(r.id),
         group: active ? 'active' : 'idle',
       });

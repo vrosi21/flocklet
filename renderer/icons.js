@@ -50,6 +50,8 @@
     popout: '<svg viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 8 8M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" /></svg>',
     fullscreen: '<svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>',
     fullscreenExit: '<svg viewBox="0 0 16 16"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" /></svg>',
+    phone: '<svg viewBox="0 0 16 16"><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.6" /><path d="M7.2 11.8h1.6" /></svg>',
+    laptop: '<svg viewBox="0 0 16 16"><rect x="3.2" y="3.2" width="9.6" height="6.8" rx="1" /><path d="M1.6 12.6h12.8" /></svg>',
     tag: '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v6h-4L8 12 6.5 9.5h-4z" /><path d="M5 6.5h6" /></svg>',
     hand: '<svg viewBox="0 0 16 16"><path d="M5.2 8.6V4.2a1 1 0 0 1 2 0V7.4M7.2 7V3.2a1 1 0 0 1 2 0V7M9.2 7V3.8a1 1 0 0 1 2 0v3.6M11.2 7.2a1 1 0 0 1 2 0v2.6c0 2.4-1.7 3.9-4 3.9H8.4c-1.3 0-2.3-.6-3-1.6L3.3 9.4a1 1 0 0 1 1.6-1.2l.3.4" /></svg>',
     trash: '<svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.4 4.5l.7 8.5h5.8l.7-8.5M6.9 7v3.6M9.1 7v3.6" /></svg>',

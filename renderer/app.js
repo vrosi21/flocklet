@@ -1,7 +1,7 @@
 // Flocklet overlay. Untrusted strings (titles, commands, messages) only ever go
 // through text nodes; innerHTML is used solely for constant SVGs (icons below, pets.js).
 const api = window.agentdeck;
-// Which window this page is: Main, a board (?board=<id>), the carried pet (?view=carry) or the pet world (?view=world).
+// Which window this page is: Main, a board (?board=<id>), the carried pet (?view=carry) or the fullscreen Flocklet (?view=world).
 const PARAMS = new URLSearchParams(location.search);
 const BOARD_ID = PARAMS.get('board');
 const VIEW = BOARD_ID ? 'board' : ['carry', 'world'].includes(PARAMS.get('view')) ? PARAMS.get('view') : 'main';
@@ -207,7 +207,7 @@ let ctx = null;
 // commit: a click outside or another window keeps what is typed in the menu (a rename); Esc and its items do not
 function closeMenu(commit) { if (ctx) { const m = ctx; ctx = null; if (commit === true && m.commit) m.commit(); m.remove(); } }
 function sessionMenu(e, c, where) {
-  if (VIEW === 'world') where = 'world'; // a card in the pet world, too
+  if (VIEW === 'world') where = 'world'; // a card in fullscreen, too
   e.preventDefault();
   e.stopPropagation();
   closeMenu();
@@ -232,7 +232,7 @@ function sessionMenu(e, c, where) {
   };
   ctx = h('div', { class: 'ctxmenu', role: 'menu', 'aria-label': c.name },
     head,
-    c.canJump && item('Open in Claude', icon('jump'), () => api.jump(c.hostId)),
+    c.canJump && item(c.web ? 'Open on claude.ai' : 'Open in Claude', icon('jump'), () => api.jump(c.hostId)),
     where === 'dock' && item(dockOpen === c.key ? 'Hide the details' : 'Details', icon(dockOpen === c.key ? 'down' : 'up'), () => clickDockPet(c)),
     where === 'world' && item('Details', icon('up'), () => window.worldDetails(c.key)),
     c.review && item('Pet it: I have reviewed it', icon('hand'), () => petIt(c)),
@@ -241,8 +241,8 @@ function sessionMenu(e, c, where) {
     item(c.quiet ? 'Turn notifications on' : 'Mute notifications', icon(c.quiet ? 'bell' : 'bellOff'), () => api.quiet(c.key, !c.quiet)),
     // after this click is done: a click outside a pet menu closes it (document listener below)
     where !== 'dock' && item('Pet and colour', icon('brush'), () => setTimeout(() => (where === 'world' ? window.worldPetPick(c) : togglePetMenu(c, where)), 0)),
-    where !== 'dock' && item('Read the chat', icon('book'), () => openChat(c)),
-    where !== 'dock' && item((c.queue || []).length ? `Prompts (${c.queue.length})` : busyTurn(c) ? 'Send a message' : 'Line up prompts', icon('list'),
+    where !== 'dock' && !c.remote && item('Read the chat', icon('book'), () => openChat(c)),
+    where !== 'dock' && !c.remote && item((c.queue || []).length ? `Prompts (${c.queue.length})` : busyTurn(c) ? 'Send a message' : 'Line up prompts', icon('list'),
       () => setTimeout(() => (where === 'world' ? window.worldQueue(c) : toggleQueue(c)), 0)),
     h('button', { class: 'ctxi', role: 'menuitem', title: 'Your own name for it, only here in Flocklet (Claude keeps its name)', onclick: rename },
       h('span', { class: 'ctxic' }, icon('pencil')), h('span', { class: 'ctxt' }, 'Rename')),
@@ -465,6 +465,16 @@ function draftFor(id) {
 }
 
 const kbd = (k) => h('span', { class: 'kbd' }, k);
+// Where a session runs, when that is not just here: another computer (its name; "away" when out of reach), or here
+// under Remote Control (you can go on with it from your phone). small: only the picture, on a pet's name.
+function whereMark(c, small) {
+  if (c.remote) {
+    const tip = `Runs on ${c.remote}${c.offline ? ', which is not reachable now' : ''}`;
+    return small ? h('span', { class: 'wheremark', title: tip }, icon('laptop'))
+      : h('span', { class: `tag where${c.offline ? ' away' : ''}`, title: tip }, icon('laptop'), h('span', { class: 'wheret' }, c.remote), c.offline && ' · away');
+  }
+  return c.remoteControl ? h('span', { class: 'wheremark', title: 'Remote Control is on: go on with it from your phone or claude.ai' }, icon('phone')) : null;
+}
 const jumpPill = (c, text = 'Open in Claude') => c.canJump &&
   h('button', { class: 'pill', onclick: () => api.jump(c.hostId) }, text, icon('jump'));
 
@@ -790,6 +800,7 @@ function card(c, depth = 0, it = null) {
       h('span', { class: 'name' }, c.name),
       foldBadge(it),
       c.terminal && h('span', { class: 'tag' }, 'terminal'),
+      whereMark(c),
       c.subagents > 0 && h('span', { class: 'tag' }, `+${c.subagents} subagent${c.subagents > 1 ? 's' : ''}`),
       ctxTag(c),
       c.quiet && h('span', { class: 'quietmark', title: 'Notifications muted for this session' }, icon('bellOff'))),
@@ -798,7 +809,7 @@ function card(c, depth = 0, it = null) {
     queueLine(c)),
   h('div', { class: 'actions' },
     c.review && btn('hand', `Looked at it? Pet ${c.name}: it rests until its next turn`, () => petIt(c), { class: 'ib pat' }),
-    btn('jump', c.canJump ? 'Open this session in Claude' : 'Terminal session (no desktop link)', () => api.jump(c.hostId), { disabled: !c.canJump }),
+    btn('jump', c.web ? 'Open this session on claude.ai' : c.canJump ? 'Open this session in Claude' : c.remote ? 'Turn on Remote Control in this session (/rc) to open it from here' : 'Terminal session (no desktop link)', () => api.jump(c.hostId), { disabled: !c.canJump }),
     c.pinned
       ? btn('pin', 'Pinned: click to unpin', () => api.pin(c.key, false), { class: 'ib on pinned' })
       : [btn('pin', 'Pin: keep this card', () => api.pin(c.key, true), { class: 'ib hoverish' }),
@@ -910,6 +921,7 @@ function sessionRow(c, depth, dim, ui, it = null) {
   miniPick(c, 'list'),
   h('span', { class: 'name' }, c.name),
   foldBadge(it),
+  whereMark(c, true),
   STATE_WORD[c.state] && h('span', { class: `sbadge ${c.state}` }, STATE_WORD[c.state]),
   btn('pin', c.pinned ? 'Unpin' : 'Pin: keep it as a card', () => api.pin(c.key, !c.pinned), { class: `ib small${c.pinned ? ' on' : ' hoverish'}` }),
   c.quiet && h('span', { class: 'quietmark', title: 'Notifications muted' }, icon('bellOff')),
@@ -1222,8 +1234,24 @@ function simpleSettings(ui) {
     h('section', null, h('div', { class: 'slabel' }, 'Alerts'),
       toggleEl(!ui.muted, 'Chime when a session needs you or finishes', () => api.set({ muted: !ui.muted })),
       toggleEl(ui.notify !== false, 'Windows notifications', () => api.set({ notify: ui.notify === false }))),
+    remotesSection(ui),
     h('button', { class: 'b ghostb more', onclick: () => api.set({ settingsAdvanced: true }) }, 'All settings \u2192'),
   ];
+}
+// Your other computers: type the name you give ssh, and the Claude sessions running there show up here.
+let newRemote = '';
+function remotesSection(ui) {
+  const list = ui.remotes || [];
+  const word = (m) => (m.state === 'on' ? (m.n ? `${m.n} session${m.n > 1 ? 's' : ''}` : 'connected, no Claude session is running') : m.state === 'connecting' ? 'connecting…' : m.why);
+  const add = () => { if (!newRemote.trim()) return; api.remote({ op: 'add', host: newRemote }); newRemote = ''; document.activeElement.blur(); render(); }; // (out of the box: nothing redraws while you type)
+  return h('section', { class: 'remotes' }, h('div', { class: 'slabel' }, 'Other computers'),
+    list.map((m) => h('div', { class: `remote ${m.state}` }, h('span', { class: 'rmdot' }), h('div', { class: 'rmtext' }, h('b', null, m.host), h('div', { class: 'hint' }, word(m))),
+      btn('close', `Remove ${m.host} (its sessions keep running there)`, () => api.remote({ op: 'remove', host: m.host }), { class: 'ib small' }))),
+    list.length < 5 && h('div', { class: 'newgroup' },
+      h('input', { class: 'text', 'data-focus': 'newremote', placeholder: 'Name, as in: ssh laptop', 'aria-label': 'Another computer, by its SSH name', maxlength: '100', spellcheck: 'false',
+        value: newRemote, oninput: (e) => { newRemote = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') add(); } }),
+      h('button', { class: 'b', onclick: add }, 'Add')),
+    h('div', { class: 'hint' }, 'Claude sessions on another Linux or Mac computer show up here too. Flocklet looks over your own SSH; click one that has Remote Control on to open it on claude.ai.'));
 }
 const toggleEl = (on, label, onclick) => h('button', { class: `toggle${on ? ' on' : ''}`, role: 'switch', 'aria-checked': on ? 'true' : 'false', onclick },
   h('span', { class: 'knob' }), label);
@@ -1257,6 +1285,7 @@ function advancedSettings(ui) {
     h('section', null, h('div', { class: 'slabel' }, 'Sound and alerts'),
       toggle(!ui.muted, 'Chime when a session needs you or finishes', () => api.set({ muted: !ui.muted })),
       toggle(ui.notify !== false, 'Windows notifications', () => api.set({ notify: ui.notify === false }))),
+    remotesSection(ui),
     h('section', null, h('div', { class: 'slabel' }, 'Tour'),
       h('div', { class: 'btnrow' }, h('button', { class: 'b', onclick: () => api.openTour() }, 'Show the tour')),
       h('div', { class: 'hint' }, 'A one-minute walk through what Flocklet can do. Your choices there apply right away.')),
@@ -1320,7 +1349,7 @@ function renderShell(cards, ui) {
     railTabs(ui, cards),
     railWindows(ui, cards),
     h('span', { class: 'spacer' }),
-    h('button', { class: 'rbtn rworld', title: 'Pet world: every board is a room, full screen (Esc brings you back)', 'aria-label': 'Pet world',
+    h('button', { class: 'rbtn rworld', title: 'Flocklet, full screen: every board is a room (Esc brings you back)', 'aria-label': 'Flocklet, full screen',
       onclick: () => api.world({ op: 'open' }) }, icon('fullscreen')),
     railButton('settings', 'gear', 'Settings'),
     btn(bare ? 'eye' : 'eyeOff', bare ? 'Show the panels again' : 'Hide the panels (Main, Sessions / Settings, boards): only this sidebar stays',

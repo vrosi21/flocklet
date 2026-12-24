@@ -381,6 +381,19 @@ input.text:focus { border-color: var(--accent); }
 .tag.ctx.hot { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
 .quietmark { flex: none; display: inline-grid; color: var(--muted); }
 .quietmark .ic, .quietmark .ic svg { width: 12px; height: 12px; }
+/* where a session runs: another computer (its name), or here under Remote Control (a phone) */
+.wheremark { flex: none; display: inline-grid; color: var(--muted); }
+.wheremark .ic, .wheremark .ic svg, .tag.where .ic, .tag.where .ic svg { width: 12px; height: 12px; }
+.tag.where { display: inline-flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 22px; overflow: hidden; white-space: nowrap; }
+.tag.where .wheret { overflow: hidden; text-overflow: ellipsis; }
+.tag.where.away { border-style: dashed; }
+.wname .wheremark { display: inline-block; vertical-align: -1px; margin-right: 3px; color: inherit; opacity: 0.75; }
+/* Settings: your other computers */
+.remotes .remote { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; }
+.remotes .rmtext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.remotes .rmdot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--muted); }
+.remotes .remote.on .rmdot { background: var(--ok); }
+.remotes .remote.off .rmdot { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .menuitem .ic, .menuitem .ic svg { width: 13px; height: 13px; }
 
 /* ---------- pets (renderer/pets.js) ---------- */
@@ -1117,7 +1130,7 @@ textarea.qtext:focus { border-color: var(--accent); }
 .shell.side-top > .rail, .shell.side-bottom > .rail { min-width: 0; overflow: hidden; }
 .rail > * { flex-shrink: 0; }
 
-/* ---------- pet world (?view=world): a room per board, full screen ---------- */
+/* ---------- the fullscreen Flocklet (?view=world): a room per board, full screen ---------- */
 html.v-world #shell, html.v-world .rz { display: none; }
 html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--bg); }
 .world { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --room: var(--accent); --gz: 1; }
@@ -1229,7 +1242,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
   background: var(--bg); box-shadow: var(--float), 0 0 0 1px var(--line); }
 .wpop .card { margin: 0; }
 
-/* pet world life (life.js): desks, walking, facing, a waiting pet's jump, subagents trailing their pet */
+/* fullscreen life (life.js): desks, walking, facing, a waiting pet's jump, subagents trailing their pet */
 .wdesk { position: absolute; width: 74px; height: 46px; margin-top: 4px; transform: translate(-50%, -100%); pointer-events: none; }
 .desk-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .d-top { fill: color-mix(in srgb, var(--room) 30%, var(--card-hi)); }
@@ -1321,7 +1334,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .pet[data-petting] .p-blush { opacity: 0.95; }
 @media (prefers-reduced-motion: reduce) { .patme { animation: none; } }
 
-/* pet world talk: a speech bubble (never the words), the other answers; a letter flies to another room */
+/* fullscreen talk: a speech bubble (never the words), the other answers; a letter flies to another room */
 .wsay { position: absolute; left: 74%; bottom: 66%; z-index: 3; display: flex; gap: 3px; align-items: center; padding: 5px 7px;
   border-radius: 10px 10px 10px 3px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); pointer-events: none;
   animation: saypop 0.2s ease-out; transform-origin: 0 100%; }
@@ -1339,7 +1352,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .m-flap { fill: none; stroke: #262630; stroke-width: 1.1; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .wsay, .wsay i { animation: none; } .wplane.glide { transition: none; } }
 
-/* pet world environments: tabs; each has the rooms you pick (All rooms: every one), their places, minimised rooms, view */
+/* fullscreen environments: tabs; each has the rooms you pick (All rooms: every one), their places, minimised rooms, view */
 .wtabsw { position: relative; flex: 0 1 auto; display: flex; min-width: 0; }
 .wtabs { flex: 0 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
 .wtab { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; font-weight: 650;
@@ -1392,7 +1405,7 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 .rmini .pet { width: 26px; height: 26px; }
 .rminin { padding: 0 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
 
-/* the pet world's side card: the normal view's Sessions / Settings */
+/* fullscreen's side card: the normal view's Sessions / Settings */
 .wside { position: absolute; top: 60px; right: 8px; bottom: 8px; z-index: 30; width: 370px; max-width: calc(100% - 16px);
   border-radius: calc(var(--radius-panel) + 4px); background: var(--bg); box-shadow: var(--float), 0 0 0 1px var(--line); }
 .wside[hidden] { display: none; }

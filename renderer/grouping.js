@@ -116,7 +116,7 @@
     for (const it of forest(cards, all)) {
       if (it.depth === 0) {
         const k = folderKey(it.card.cwd);
-        if (!map.has(k)) map.set(k, { key: k, label: names[k] || folderName(it.card.cwd), count: 0, items: [] });
+        if (!map.has(k)) map.set(k, { key: k, label: names[k] || `${folderName(it.card.cwd)}${it.card.remote ? ` · ${it.card.remote}` : ''}`, count: 0, items: [] });
         cur = map.get(k);
       }
       cur.items.push(it);

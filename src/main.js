@@ -12,6 +12,7 @@ const { installHooks, uninstallHooks } = require('./hooksConfig');
 const { Broker } = require('./broker');
 const { buildDecision } = require('./decisions');
 const { watchDesktopSessions } = require('./desktopSessions');
+const Remote = require('./remote');
 const Grouping = require('../renderer/grouping');
 const Themes = require('../renderer/themes');
 const Pets = require('../renderer/pets');
@@ -71,6 +72,7 @@ let broker = null;
 let server = null;
 let stopRegistry = null;
 let stopDesktop = null;
+const remotes = new Map(); // your other computers: host -> { stop, state: 'connecting' | 'on' | 'off', why }
 let hooks = { ok: false, error: 'starting' };
 let quitting = false;
 let cleanedUp = false;
@@ -105,11 +107,12 @@ function loadConfig() {
   for (const [k, v] of Object.entries(c.projectNames)) if (typeof v !== 'string' || !v.trim() || k.length > 400) delete c.projectNames[k];
   if (!c.names || typeof c.names !== 'object' || Array.isArray(c.names)) c.names = {}; // your own names for sessions, by card key (only in Flocklet)
   for (const [k, v] of Object.entries(c.names)) if (typeof v !== 'string' || !v.trim() || k.length > 80) delete c.names[k];
+  c.remotes = Remote.cleanHosts(c.remotes); // your other computers, as you name them to ssh (src/remote.js)
   c.queue = Queue.normalize(c.queue); // prompts you line up per session (see queue.js)
   if (!PanelSize.SIDES.includes(c.rail)) c.rail = 'left';
   if (!DRAWERS.includes(c.drawer)) c.drawer = null;
   c.boards = Boards.normalizeBoards(c.boards, Themes.normalizeTheme); // workspaces (src/boards.js)
-  c.world = World.normalize(c.world, c.boards.map((b) => b.id)); // the pet world's rooms and its name labels
+  c.world = World.normalize(c.world, c.boards.map((b) => b.id)); // the fullscreen Flocklet's rooms and its name labels
   c.review = Review.clean(c.review); // finished turns you have not petted yet (src/review.js)
   c.petted = Review.clean(c.petted); // and the last one you petted, per session
   c.sessionBoard = Boards.normalizeSessionBoard(c.sessionBoard, c.boards);
@@ -120,7 +123,7 @@ function loadConfig() {
   delete c.settingsPos;
   if (!Grouping.MODES.includes(c.groupBy)) c.groupBy = 'folder';
   if (!Array.isArray(c.pins)) c.pins = [];
-  // Sessions Flocklet has met: a new one with no room is asked where it lives (pet world). The first run meets every
+  // Sessions Flocklet has met: a new one with no room is asked where it lives (fullscreen). The first run meets every
   // session there is (they are not new), and so does every run without boards (nothing to choose from).
   if (!Array.isArray(c.met)) { c.met = []; c.metUntil = Date.now() + 30e3; }
   c.met = c.met.filter((k) => typeof k === 'string' && k.length <= 80).slice(-2000);
@@ -209,6 +212,7 @@ function cleanup() {
   try { if (server) server.close(); } catch { /* already closed */ }
   if (stopRegistry) stopRegistry();
   if (stopDesktop) stopDesktop();
+  for (const m of remotes.values()) m.stop();
   globalShortcut.unregisterAll();
 }
 
@@ -232,7 +236,8 @@ function pushState() {
     if (!store) return;
     const snap = store.snapshot();
     if (Array.isArray(FAKE)) snap.talks = fakeTalks.filter((t) => Date.now() - t.at < 45e3); // dev copy tests
-    if (Array.isArray(FAKE)) snap.cards = FAKE.map((c) => ({ ...c, since: c.at || Date.now() - (c.ago || 60) * 1e3, lastActivityAt: c.at || Date.now() - (c.ago || 60) * 1e3 }));
+    if (Array.isArray(FAKE)) snap.cards = [...FAKE.map((c) => ({ ...c, since: c.at || Date.now() - (c.ago || 60) * 1e3, lastActivityAt: c.at || Date.now() - (c.ago || 60) * 1e3 })),
+      ...snap.cards.filter((c) => c.remote)]; // (another computer is faked by its ssh, see FLOCKLET_SSH)
     if (Review.mark(snap.cards, cfg.review, cfg.petted)) saveConfig(); // done stays done until you pet it
     for (const c of snap.cards) if (cfg.names[c.key]) { c.claudeName = c.name; c.name = cfg.names[c.key]; } // your name for it, only here
     snap.cards = Boards.place(Grouping.applyOrder(Grouping.decorate(snap.cards, cfg), cfg.order), cfg);
@@ -257,6 +262,7 @@ function pushState() {
         theme: cfg.theme, mode: Themes.resolveMode(cfg.theme, nativeTheme.shouldUseDarkColors) };
       if (tourWin && !tourWin.isDestroyed()) tourWin.webContents.send('state', { ui });
       const base = { muted: cfg.muted, collapsed: cfg.collapsed, showIdle: cfg.showIdle, rail: cfg.rail, drawer: cfg.drawer, drawerSide: cfg.drawerSide || cfg.rail, notify: cfg.notify, dock: cfg.dock, startup: INSTALLED ? cfg.startup : null,
+        remotes: cfg.remotes.map((host) => { const m = remotes.get(host); return { host, state: m ? m.state : 'connecting', why: m && m.why ? Remote.WHY[m.why] : null, n: snap.cards.filter((c) => c.remote === host).length }; }),
         version: app.getVersion(), updates: updates.enabled, debug: cfg.debug, dev: DEV, zoom: cfg.zoom,
         glass: cfg.glass, settingsAdvanced: cfg.settingsAdvanced, railMin: false, panelsHidden: !!cfg.panelsHidden, mainHidden: cfg.mainHidden, dockNames: cfg.dockNames, dockGroupNames: cfg.dockGroupNames, projectNames: cfg.projectNames, width: cfg.width, deckHeight: cfg.collapsed ? null : cfg.maxHeight, groupBy: cfg.groupBy, groups: cfg.groups, folded: cfg.folded, folderOrder: cfg.folderOrder, ordered: cfg.order.length > 0 || cfg.folderOrder.length > 0, emotes: cfg.emotes, miniList: cfg.miniList || miniDragging, fixedHeight: cfg.dock ? false : cfg.collapsed ? miniDragging : cfg.maxHeight != null };
       win.webContents.send('state', { ...snap, ui: { ...base, drawerSide: drawerSide(), ...viewUi('main') }, hooks });
@@ -279,7 +285,7 @@ function pushState() {
   }, 80);
 }
 
-// A session with no room (no move of yours, no rule) that Flocklet has not met is new: the pet world asks where it lives.
+// A session with no room (no move of yours, no rule) that Flocklet has not met is new: the fullscreen Flocklet asks where it lives.
 function meet(cards) {
   const met = new Set(cfg.met);
   const meeting = !cfg.boards.length || Date.now() < cfg.metUntil;
@@ -328,7 +334,7 @@ function showToast(n) {
   if (!Notification.isSupported()) return;
   const t = new Notification({ title: n.title, body: n.body, silent: true, icon: chickIcon(null, 64) }); // the panel plays its own chime
   t.on('click', () => {
-    if (n.hostId && HOST_ID_RE.test(n.hostId)) shell.openExternal(`claude://code/continue?session=${n.hostId}&source=agentdeck`);
+    openSession(n.hostId);
     revealWindow();
   });
   t.on('show', () => log('toast shown', n.kind));
@@ -492,7 +498,7 @@ function createWindow() {
 // (e.g. when started from a background shell), so show, check, and show once more.
 function revealWindow() {
   if (!win || win.isDestroyed()) return;
-  if (worldWin) return; // the pet world covers the screen; Main comes back when you leave it
+  if (worldWin) return; // fullscreen covers the screen; Main comes back when you leave it
   win.showInactive();
   win.setAlwaysOnTop(true, 'screen-saver');
   setTimeout(() => {
@@ -503,7 +509,7 @@ function revealWindow() {
 
 function toggleWindow() {
   if (!win) return;
-  if (worldWin) { closeWorld(); return; } // in the pet world: back to the normal view
+  if (worldWin) { closeWorld(); return; } // in fullscreen: back to the normal view
   if (win.isVisible()) win.hide(); else revealWindow();
 }
 
@@ -805,11 +811,51 @@ ipcMain.on('ui:drag', (e, edge, phase, dx, dy) => {
     fitWindow();
   }
 });
-ipcMain.on('ui:jump', (_e, hostId) => {
-  if (typeof hostId === 'string' && HOST_ID_RE.test(hostId)) {
-    if (FAKE) { log('jump', { fake: true }); return; } // dev copy tests: fake sessions have no chat to open
-    shell.openExternal(`claude://code/continue?session=${hostId}&source=agentdeck`);
+// A session's chat: in Claude's app, or for one it does not have (a terminal's, another computer's) under Remote
+// Control its page on claude.ai.
+function openSession(id) {
+  if (typeof id !== 'string') return;
+  const url = HOST_ID_RE.test(id) ? `claude://code/continue?session=${id}&source=agentdeck` : Remote.webUrl(id);
+  if (!url) return;
+  if (FAKE) { log('jump', { fake: true, web: url.startsWith('https:') }); return; } // dev copy tests: fake sessions have no chat to open
+  shell.openExternal(url);
+}
+ipcMain.on('ui:jump', (_e, id) => openSession(id));
+
+// ---------- your other computers (remote.js): add one by the name you give ssh; its sessions show up like the rest ----------
+const SSH_CMD = DEV && process.env.FLOCKLET_SSH ? JSON.parse(process.env.FLOCKLET_SSH) : undefined; // dev copy tests: a stand-in for ssh
+function syncRemotes() {
+  for (const [host, m] of remotes) {
+    if (cfg.remotes.includes(host)) continue;
+    m.stop();
+    remotes.delete(host);
+    store.dropRemote(host);
   }
+  for (const host of cfg.remotes) {
+    if (remotes.has(host)) continue;
+    const m = { state: 'connecting', why: null, stop() {} };
+    remotes.set(host, m);
+    m.stop = Remote.watchHost(host, {
+      run: (h) => Remote.runSsh(h, SSH_CMD),
+      onList: (list) => { if (remotes.get(host) === m) store.applyRemote(host, list); },
+      onState: ({ state, why }) => {
+        if (remotes.get(host) !== m) return;
+        if (m.state !== state || m.why !== why) log('other computer', { state, why }); // never its name
+        Object.assign(m, { state, why });
+        pushState();
+      },
+    });
+  }
+}
+ipcMain.on('ui:remote', (_e, op) => {
+  if (!op || typeof op.host !== 'string') return;
+  const host = op.host.trim().replace(/^ssh\s+/i, ''); // "ssh laptop" is fine too
+  if (op.op === 'add') cfg.remotes = Remote.cleanHosts([...cfg.remotes, host]);
+  else if (op.op === 'remove') cfg.remotes = cfg.remotes.filter((h) => h !== host);
+  else return;
+  saveConfig();
+  syncRemotes();
+  pushState();
 });
 ipcMain.on('ui:hideCard', (_e, id) => { if (typeof id === 'string') store.hide(id); });
 // The panel sends only an intent; the reply is built from the original hook payload.
@@ -980,7 +1026,7 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
   if (fc && ['working', 'waiting', 'done', 'error', 'idle'].includes(op.state)) {
     fc.state = op.state;
     fc.at = Date.now();
-    if (Number.isInteger(op.subagents)) fc.subagents = op.subagents; // pet world: little ones trailing it
+    if (Number.isInteger(op.subagents)) fc.subagents = op.subagents; // fullscreen: little ones trailing it
     if (typeof op.activity === 'string') fc.activity = op.activity; // "Thinking…" makes a working pet think
     pushState();
   }
@@ -1010,7 +1056,7 @@ ipcMain.on('ui:sessionMenu', (e, key, dock) => {
   const items = [
     { label: c.name, enabled: false },
     { type: 'separator' },
-    c.canJump && { label: 'Open in Claude', click: send('ui:jump', c.hostId) },
+    c.canJump && { label: c.web ? 'Open on claude.ai' : 'Open in Claude', click: send('ui:jump', c.hostId) },
     dock === true && { label: 'Details', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `details:${c.key}`); } },
     c.review && { label: 'Pet it: I have reviewed it', click: () => { if (!e.sender.isDestroyed()) e.sender.send('fx', `pet:${c.key}`); } },
     { label: c.pinned ? 'Unpin' : 'Pin: keep this card', click: send('ui:pin', c.key, !c.pinned) },
@@ -1036,7 +1082,7 @@ ipcMain.on('ui:queue', (_e, op) => {
   if (op.op === 'send' || op.op === 'sendText') {
     const c = (lastCards || []).find((x) => x.key === op.key);
     if (!c) return;
-    const busy = c.state === 'working' || c.state === 'waiting';
+    const busy = !c.remote && (c.state === 'working' || c.state === 'waiting'); // no hooks on another computer: you paste it
     if (op.op === 'sendText') {
       const added = Queue.apply(cfg.queue, { op: 'add', key: op.key, text: op.text, hold: !busy });
       if (!added) return;
@@ -1125,7 +1171,7 @@ function noteLastCrash() {
   } catch { /* none */ }
 }
 
-// ---------- the pet world: a fullscreen mode with a room per board ----------
+// ---------- the fullscreen Flocklet ("world" in the code): a room per board ----------
 // Its own window over the whole screen (not on top of everything: a pet's chat opens in front of it). While it is
 // open, Main and the board windows are hidden; leaving brings back what was showing. A pet moved to another room
 // moves its session to that board, so the normal view shows the same change.
@@ -1136,7 +1182,7 @@ function openWorld() {
   if (worldWin && !worldWin.isDestroyed()) { worldWin.focus(); return; }
   const d = screen.getDisplayMatching(win.getBounds());
   const w = new BrowserWindow({
-    ...d.bounds, frame: false, show: false, title: 'Flocklet world', backgroundColor: '#18191d',
+    ...d.bounds, frame: false, show: false, title: 'Flocklet', backgroundColor: '#18191d',
     fullscreen: !BG, skipTaskbar: BG, resizable: false, maximizable: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -1435,7 +1481,7 @@ function vanishBoard(id) {
   }
   dropBoard(id);
 }
-// A board goes: the pet world forgets its room (rooms inside it go onto the map, its pets' desks and beds go).
+// A board goes: the fullscreen Flocklet forgets its room (rooms inside it go onto the map, its pets' desks and beds go).
 function dropBoard(id) {
   Boards.removeBoard(cfg, id);
   cfg.world = World.normalize(cfg.world, cfg.boards.map((b) => b.id));
@@ -1476,7 +1522,7 @@ function boardOp(op) {
       const n = Boards.addBoard(cfg, { id, name: items ? boardNameFor(items) : `Board ${cfg.boards.length + 1}`, items });
       if (!n) return;
       n.inside = true;
-      if (op.fromWorld) break; // a new room in the pet world is named in its bar there; Main's card stays as it is
+      if (op.fromWorld) break; // a new room in fullscreen is named in its bar there; Main's card stays as it is
       n.fresh = !items || /^Board \d+$/.test(n.name);
       cfg.view = n.id;
       break;
@@ -1493,7 +1539,7 @@ function boardOp(op) {
     case 'showAll': Boards.showAll(cfg); break;
     default: return;
   }
-  if (before && !op.keep) dropEmptied(before); // (the pet world keeps its rooms: an empty one stays)
+  if (before && !op.keep) dropEmptied(before); // (fullscreen keeps its rooms: an empty one stays)
   saveConfig();
   syncBoards();
   pushState();
@@ -1772,6 +1818,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
     log('hooks', hooks);
     stopRegistry = watchRegistry(SESSIONS_DIR, (list) => store.applyRegistry(list));
     stopDesktop = watchDesktopSessions((list) => store.applyDesktop(list));
+    syncRemotes();
     if (!DEV && !globalShortcut.register(HOTKEY, toggleWindow)) console.warn(`hotkey ${HOTKEY} unavailable`);
     nativeTheme.on('updated', () => { if (cfg.theme.mode === 'windows') pushState(); });
     setInterval(pushState, 30e3); // re-ages readings and timers

@@ -1,5 +1,5 @@
 'use strict';
-// Talk (the pet world): one session messaging another (SendMessage, send_message) or starting one (start_session,
+// Talk (the fullscreen Flocklet): one session messaging another (SendMessage, send_message) or starting one (start_session,
 // hand_off_to_session). Only who -> whom is kept, never what was said: the message text is never read or stored.
 
 const SEND_RE = /(^|__)(SendMessage|send_message)$/;
