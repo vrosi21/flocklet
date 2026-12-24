@@ -847,16 +847,29 @@ function syncRemotes() {
     });
   }
 }
-ipcMain.on('ui:remote', (_e, op) => {
-  if (!op || typeof op.host !== 'string') return;
+// Answers why a name was not taken, or null.
+ipcMain.handle('ui:remote', (_e, op) => {
+  if (!op || typeof op.host !== 'string') return null;
   const host = op.host.trim().replace(/^ssh\s+/i, ''); // "ssh laptop" is fine too
-  if (op.op === 'add') cfg.remotes = Remote.cleanHosts([...cfg.remotes, host]);
-  else if (op.op === 'remove') cfg.remotes = cfg.remotes.filter((h) => h !== host);
-  else return;
+  if (op.op === 'add') {
+    if (!Remote.HOST_RE.test(host)) return 'Not a name for ssh: letters, digits and . _ - @ only, no spaces.';
+    if (cfg.remotes.includes(host)) return 'It is on the list already.';
+    if (cfg.remotes.length >= Remote.MAX_HOSTS) return `${Remote.MAX_HOSTS} computers at most: remove one first.`;
+    cfg.remotes = Remote.cleanHosts([...cfg.remotes, host]);
+  } else if (op.op === 'remove') cfg.remotes = cfg.remotes.filter((h) => h !== host);
+  else if (op.op === 'retry') { // now, not at the next try
+    const m = remotes.get(host);
+    if (!m || m.state !== 'off') return null;
+    m.stop();
+    remotes.delete(host);
+  } else return null;
   saveConfig();
   syncRemotes();
   pushState();
+  return null;
 });
+// The names in your SSH settings, for a one-click list in Settings (the dev copy reads yours only if told to).
+ipcMain.handle('ui:sshNames', () => (DEV ? (process.env.FLOCKLET_SSH_CONFIG ? Remote.sshNames(process.env.FLOCKLET_SSH_CONFIG) : []) : Remote.sshNames()));
 ipcMain.on('ui:hideCard', (_e, id) => { if (typeof id === 'string') store.hide(id); });
 // The panel sends only an intent; the reply is built from the original hook payload.
 ipcMain.on('ui:decide', (_e, requestId, action) => {

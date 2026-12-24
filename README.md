@@ -25,7 +25,7 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   letter to another room). Drag pets between rooms to move sessions; place rooms anywhere, pan and zoom; each room
   wears its board's style. Environments are tabs with the rooms you pick, each with its own layout; minimise rooms
   to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back.
-- **Your other computers**: add one in Settings by the name you give ssh, and the Claude sessions running there show up
+- **Your other computers**: pick one from your SSH settings, and the Claude sessions running there show up
   too, in the room of the same project. Click one that has Remote Control on to open it on claude.ai. Sessions on this
   PC that you can go on with from your phone carry a little phone.
 - **To review**: a session that finished stays done, with a little hand, until you pet it (even after a restart),
@@ -60,7 +60,8 @@ Everything stays on your computers.
   GitHub update check, and SSH to other computers if you add them.
 - For a computer you add in Settings, it runs `ssh <name>` with your own SSH setup (keys only, it never asks for a
   password) and reads Claude Code's session files there (`~/.claude/sessions`): names, folders and status. It writes
-  and installs nothing there.
+  and installs nothing there. It connects only to a computer your PC already knows, without any forwarding, and tries
+  rarely after it was turned away. To offer you a list it reads the names in `~/.ssh/config`, never your keys.
 - Answers you give in the panel go back only to the waiting Claude Code session.
 - Prompts you line up stay in Flocklet's settings on your computer. When that session's turn ends, Flocklet's hook
   hands the next one to it (Claude shows it as a Stop hook message); a message you send now goes in after its next

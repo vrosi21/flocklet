@@ -41,11 +41,14 @@ test('the reader takes whole rounds only, in any pieces, past login messages and
 
 test('why it did not connect, in words you can act on', () => {
   assert.equal(Remote.whyFailed('me@laptop: Permission denied (publickey).'), 'key');
+  assert.equal(Remote.whyFailed('WARNING: UNPROTECTED PRIVATE KEY FILE!\nme@laptop: Permission denied (publickey).'), 'keyfile');
   assert.equal(Remote.whyFailed('Host key verification failed.'), 'hostkey');
   assert.equal(Remote.whyFailed('ssh: Could not resolve hostname laptop: No such host is known.'), 'name');
   assert.equal(Remote.whyFailed('ssh: connect to host laptop port 22: Connection timed out'), 'away');
   assert.equal(Remote.whyFailed(' ENOENT'), 'nossh');
-  for (const k of ['key', 'hostkey', 'name', 'nossh', 'away']) assert.ok(Remote.WHY[k]);
+  assert.equal(Remote.whyFailed('@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.'), 'changed', 'never "just connect once" for a changed identity');
+  assert.equal(Remote.whyFailed("'sh' is not recognized as an internal or external command"), 'odd');
+  for (const k of ['key', 'keyfile', 'hostkey', 'changed', 'name', 'nossh', 'odd', 'away']) assert.ok(Remote.WHY[k]);
 });
 
 function fakeSsh() {
@@ -190,4 +193,71 @@ test("another computer's project joins the board of the same project here", () =
   assert.deepEqual(Boards.place([far, near], { boards }).map((c) => c.board), ['b_00000001', null], 'here, only the exact folder counts');
   assert.deepEqual([...Boards.unplaced([far, near], { boards })], ['l']);
   assert.equal(Grouping.arrange([far], 'folder')[0].label, 'Game · laptop');
+});
+
+test('turned away: no quick retries, so a server never locks this PC out', async () => {
+  for (const [said, kids2] of [['Permission denied (publickey).', 1], ['REMOTE HOST IDENTIFICATION HAS CHANGED!', 1], ['Connection refused', 2]]) {
+    const { kids, run } = fakeSsh();
+    const stop = Remote.watchHost('laptop', { run, retryMs: [5], refusedMs: 5000, onList: () => {} });
+    kids[0].stderr.emit('data', said);
+    kids[0].emit('close', 255);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(kids.length, kids2, said);
+    stop();
+  }
+});
+
+test('a grumbling login is no refusal: after a drop it is back soon', async () => {
+  const { kids, run } = fakeSsh();
+  const states = [];
+  const stop = Remote.watchHost('laptop', { run, retryMs: [5], refusedMs: 5000, onList: () => {}, onState: (s) => states.push(`${s.state}${s.why ? `:${s.why}` : ''}`) });
+  kids[0].stderr.emit('data', 'bash: nvm: command not found\nls: /x: Permission denied\n');
+  kids[0].stdout.emit('data', round(entry()));
+  kids[0].stderr.emit('data', 'Connection reset');
+  kids[0].emit('close', 255);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual([kids.length, states], [2, ['connecting', 'on', 'off:away']]);
+  stop();
+});
+
+test('a hung connection is started over; a flood is cut off', async () => {
+  const { kids, run } = fakeSsh();
+  const states = [];
+  const stop = Remote.watchHost('laptop', { run, retryMs: [5], refusedMs: 5000, silentMs: 60, onList: () => {}, onState: (s) => states.push(`${s.state}${s.why ? `:${s.why}` : ''}`) });
+  kids[0].stdout.emit('data', round(entry()));
+  await new Promise((r) => setTimeout(r, 90));
+  assert.ok(kids[0].killed, 'silent for too long');
+  assert.equal(kids.length, 2);
+  for (let i = 0; i < 30 && !kids[1].killed; i++) kids[1].stdout.emit('data', `@flocklet begin\n@flocklet file\n${'x'.repeat(1e5)}\n`);
+  assert.ok(kids[1].killed, 'far more than session files');
+  assert.deepEqual(states, ['connecting', 'on', 'off:away', 'off:odd']);
+  stop();
+  const read = Remote.reader(() => assert.fail('no list from too many files'));
+  assert.equal(read(`@flocklet begin\n${'@flocklet file\n{}\n'.repeat(101)}@flocklet end\n`), false);
+});
+
+test("text from another computer is one plain line", () => {
+  assert.equal(Remote.toEntry(entry({ name: 'a\nb\u001b[31m\u202Ec' })).name, 'a b [31m c');
+});
+
+test('ssh: the full path, and nothing but this one command', () => {
+  const at = (have, env = {}) => Remote.findSsh({ platform: 'win32', env: { SystemRoot: 'C:\\Windows', PATH: '.;tools;;C:\\Git\\bin', ...env }, exists: (f) => have.includes(f) });
+  assert.equal(at(['C:\\Windows\\System32\\OpenSSH\\ssh.exe', 'C:\\Git\\bin\\ssh.exe']), 'C:\\Windows\\System32\\OpenSSH\\ssh.exe');
+  assert.equal(at(['C:\\Git\\bin\\ssh.exe']), 'C:\\Git\\bin\\ssh.exe');
+  assert.equal(at(['ssh.exe', 'tools\\ssh.exe', '.\\ssh.exe']), null, 'never one in the current folder');
+  assert.throws(() => Remote.runSsh('laptop', [null]), { code: 'ENOENT' });
+  assert.throws(() => Remote.runSsh('-oProxyCommand=calc'), /not a name/);
+  for (const o of ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ForwardAgent=no', 'ClearAllForwardings=yes', 'PermitLocalCommand=no', 'RemoteCommand=none']) assert.ok(Remote.SSH_ARGS.includes(o), o);
+});
+
+test('the names in your SSH settings: real computers only, included files too', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flocklet-ssh-'));
+  fs.mkdirSync(path.join(dir, 'conf.d'));
+  fs.writeFileSync(path.join(dir, 'config'), ['# mine', 'Include conf.d/*.conf', 'Include //server/share/config', 'Host laptop  desk', '  HostName 10.0.0.4', 'Host *', '  ServerAliveInterval 30',
+    'Host github.com', '  User git', 'Host work', '  HostName gitlab.com', 'host="nas"', 'Host "two words" !not *.lan -oX', 'Match host x', '  User me', 'Include config'].join('\r\n'));
+  fs.writeFileSync(path.join(dir, 'conf.d', 'a.conf'), 'Host server\n  User git\nHost server2\n  HostName s2\n');
+  fs.writeFileSync(path.join(dir, 'conf.d', 'b.txt'), 'Host never\n');
+  assert.deepEqual(await Remote.sshNames(path.join(dir, 'config')), ['server2', 'laptop', 'desk', 'nas']);
+  assert.deepEqual(await Remote.sshNames(path.join(dir, 'none')), []);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

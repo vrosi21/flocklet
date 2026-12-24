@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.1
+
+- Other computers: Settings lists the names in your SSH settings; one click adds one. Only the names are read, no key
+  is opened, and nothing connects until you click. Git servers are left out.
+- A name that cannot work says why, and your text stays in the box. A computer that is off the air has "Try again".
+- Turned away (wrong key, unknown or changed identity): Flocklet waits 15 minutes before it tries again, so a server
+  that locks out failed logins never locks out your PC. Before, it tried every minute.
+- A computer whose identity changed is reported as that, no longer as one to simply connect to once.
+- A key file other users of the PC can read, a computer that is no Linux or Mac, a connection that hangs, and one that
+  sends far too much are each noticed and handled.
+- ssh is started by its full Windows path, only for computers your PC already knows, and without any forwarding or
+  extra command your SSH settings may have for that name.
+- New tests keep it within Anthropic's rules: no code that touches a Claude login, none that calls Anthropic's service.
+
 ## 0.10.0
 
 - Other computers (Settings): type the name you give ssh, and the Claude sessions running there show up like the rest,

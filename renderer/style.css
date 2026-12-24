@@ -389,6 +389,11 @@ input.text:focus { border-color: var(--accent); }
 .tag.where.away { border-style: dashed; }
 .wname .wheremark { display: inline-block; vertical-align: -1px; margin-right: 3px; color: inherit; opacity: 0.75; }
 /* Settings: your other computers */
+.remotes .sshnames { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 4px; }
+.remotes .sshnames .hint { flex-basis: 100%; }
+.remotes .sshnames .b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.remotes .nottaken { color: var(--err); }
+.remotes .rmtext .b { margin-top: 4px; }
 .remotes .remote { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 12px; }
 .remotes .rmtext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .remotes .rmdot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--muted); }

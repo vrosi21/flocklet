@@ -1,4 +1,3 @@
-- **Your other computers**: Settings → Other computers, type the name you give ssh. The Claude sessions running there show up as pets too: working, needs you, done. Click one with Remote Control on to open it on claude.ai.
-- **They find their room**: a session joins the room of the same project here. When that computer is asleep, its pets rest and say "away".
-- **Remote Control here**: a little phone marks the sessions you can go on with from your phone.
-- "Pet world" is now simply **Flocklet**, full screen.
+- **Add a computer with one click**: Settings → Other computers lists the names in your SSH settings. Click one, and the Claude sessions running there show up as pets.
+- **It tells you what is wrong**: a bad name, a refused key or a changed identity each get their own message, and there is a "Try again" button.
+- **Safer connections**: Flocklet connects only to computers your PC already knows, never asks for a password, and does not keep knocking when a computer turns it away.

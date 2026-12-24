@@ -1238,19 +1238,39 @@ function simpleSettings(ui) {
     h('button', { class: 'b ghostb more', onclick: () => api.set({ settingsAdvanced: true }) }, 'All settings \u2192'),
   ];
 }
-// Your other computers: type the name you give ssh, and the Claude sessions running there show up here.
+// Your other computers: pick one from your SSH settings, or type the name you give ssh, and the Claude sessions
+// running there show up here.
 let newRemote = '';
+let remoteMsg = null; // why the last name was not taken
+let sshNames = []; // the names in your SSH settings, looked up while this section shows
+let sshNamesAt = 0;
+async function addRemote(host) {
+  if (!host.trim()) return;
+  remoteMsg = await api.remote({ op: 'add', host });
+  if (!remoteMsg) { newRemote = ''; document.activeElement.blur(); } // (out of the box: nothing redraws while you type)
+  render();
+}
+function lookUpSshNames() {
+  if (Date.now() - sshNamesAt < 20e3) return;
+  sshNamesAt = Date.now();
+  api.sshNames().then((v) => { if (JSON.stringify(v) !== JSON.stringify(sshNames)) { sshNames = v; scheduleRender(); } }).catch(() => {});
+}
 function remotesSection(ui) {
   const list = ui.remotes || [];
+  lookUpSshNames();
+  const names = sshNames.filter((n) => !list.some((m) => m.host === n));
   const word = (m) => (m.state === 'on' ? (m.n ? `${m.n} session${m.n > 1 ? 's' : ''}` : 'connected, no Claude session is running') : m.state === 'connecting' ? 'connecting…' : m.why);
-  const add = () => { if (!newRemote.trim()) return; api.remote({ op: 'add', host: newRemote }); newRemote = ''; document.activeElement.blur(); render(); }; // (out of the box: nothing redraws while you type)
   return h('section', { class: 'remotes' }, h('div', { class: 'slabel' }, 'Other computers'),
-    list.map((m) => h('div', { class: `remote ${m.state}` }, h('span', { class: 'rmdot' }), h('div', { class: 'rmtext' }, h('b', null, m.host), h('div', { class: 'hint' }, word(m))),
+    list.map((m) => h('div', { class: `remote ${m.state}` }, h('span', { class: 'rmdot' }), h('div', { class: 'rmtext' }, h('b', null, m.host), h('div', { class: 'hint' }, word(m)),
+        m.state === 'off' && h('button', { class: 'b', onclick: () => api.remote({ op: 'retry', host: m.host }) }, 'Try again')),
       btn('close', `Remove ${m.host} (its sessions keep running there)`, () => api.remote({ op: 'remove', host: m.host }), { class: 'ib small' }))),
+    list.length < 5 && names.length > 0 && h('div', { class: 'sshnames' }, h('div', { class: 'hint' }, 'In your SSH settings, click to add:'),
+      names.map((n) => h('button', { class: 'b', title: `Show the Claude sessions running on ${n}`, onclick: () => addRemote(n) }, `+ ${n}`))),
     list.length < 5 && h('div', { class: 'newgroup' },
       h('input', { class: 'text', 'data-focus': 'newremote', placeholder: 'Name, as in: ssh laptop', 'aria-label': 'Another computer, by its SSH name', maxlength: '100', spellcheck: 'false',
-        value: newRemote, oninput: (e) => { newRemote = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') add(); } }),
-      h('button', { class: 'b', onclick: add }, 'Add')),
+        value: newRemote, oninput: (e) => { newRemote = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') addRemote(newRemote); } }),
+      h('button', { class: 'b', onclick: () => addRemote(newRemote) }, 'Add')),
+    remoteMsg && h('div', { class: 'hint nottaken', role: 'alert' }, remoteMsg),
     h('div', { class: 'hint' }, 'Claude sessions on another Linux or Mac computer show up here too. Flocklet looks over your own SSH; click one that has Remote Control on to open it on claude.ai.'));
 }
 const toggleEl = (on, label, onclick) => h('button', { class: `toggle${on ? ' on' : ''}`, role: 'switch', 'aria-checked': on ? 'true' : 'false', onclick },
