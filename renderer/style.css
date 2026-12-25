@@ -1145,7 +1145,7 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
   background: var(--card); box-shadow: 0 1px 0 var(--line), var(--float); }
 /* .wbrand, not .wtitle: that is a waiting card's question, which shows in the world too */
 .wbrand { flex: none; display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; white-space: nowrap; }
-.wbrand .ic, .wbrand .ic svg { width: 16px; height: 16px; color: var(--accent); }
+.wbrand .logo, .wbrand .logo svg { width: 22px; height: 22px; }
 .whint { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wtbtn { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 10px; font-weight: 650;
   background: var(--card-hi); color: var(--muted); white-space: nowrap; transition: background 0.12s, color 0.12s; }
@@ -1166,7 +1166,7 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .wzoom .wtbtn { height: 28px; background: none; }
 .wzoom .wtbtn:hover { background: var(--hover); }
 .wtbtn.sq { width: 28px; padding: 0; justify-content: center; }
-/* the corner: minimise and close, as on any window */
+/* the corner: minimise, full screen and close, as on any window */
 .wwin { flex: none; display: flex; align-items: center; gap: 2px; }
 .wwin .wtbtn { width: 32px; background: none; }
 .wwin .wtbtn:hover { background: var(--hover); }
@@ -1442,11 +1442,12 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 @media (prefers-reduced-motion: reduce) { .wfly { transform: none; } }
 .wcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums; background: var(--hover-2); color: var(--text-2); }
-/* too little room (world.js fitBar): c1 the buttons lose their words (they keep their titles), c2 the title its name too */
+/* too little room (world.js fitBar): c1 the buttons lose their words (they keep their titles), c2 the title its name too, c3 Back its word and the zoom its number */
 .wtools.c1 .wtbtn:not(.primary) .lbl { display: none; }
 .wtools.c1 .wtbtn:not(.primary):not(.zpct):not(.sq) { padding: 0 9px; }
 .wtools.c2 .wtl, .wtools.c2 .wtbtn.primary .kbd, .wtools.c2 .wsep { display: none; }
 .wtools.c2 { gap: 6px; }
+.wtools.c3 .wtbtn.primary .lbl, .wtools.c3 .wtbtn.zpct { display: none; }
 /* tight: Pets | Cards turns into one button, the look you would switch to */
 .wtools.c1 .wlookb { padding: 0 9px; }
 .wtools.c2 .wlook { padding: 0; background: none; }

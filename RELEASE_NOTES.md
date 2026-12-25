@@ -1,4 +1,2 @@
-- **Trash**: pick up a session and a trash pops up at the bottom middle of the screen, in full screen and in the normal view. Drop the session there and it leaves Flocklet. Nothing is deleted in Claude, and it comes back when you prompt it or it needs you.
-- **Full screen fits**: it covers exactly one display, taskbar included, and no longer spills onto the display beside it. It fits again when you move it or plug in another display.
-- **Minimise and Close**: two buttons in the top right corner of full screen. Close keeps Flocklet running in the background; the tray chick or Ctrl+Alt+A brings it back as you left it.
-- Back or Esc still takes you to the normal view.
+- **The taskbar stays visible**: the big Flocklet, the one with rooms, fills the screen down to the taskbar now.
+- **Full screen button**: in its top right corner, between Minimise and Close. It covers the taskbar too, and F11 does the same. Flocklet remembers which one you use.

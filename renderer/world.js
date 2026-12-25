@@ -1,4 +1,5 @@
-// The fullscreen Flocklet ("world" in the code), in its own window (?view=world). Every board is a room, plus Main's; a board's
+// The big Flocklet ("world", and "fullscreen" in the comments), in its own window (?view=world). It fills the screen down
+// to the taskbar; the button in its corner (or F11) makes it cover the taskbar too. Every board is a room, plus Main's; a board's
 // sessions are pets in its room, with their names above them (the toolbar hides them). Click a pet: its chat.
 // Its arrow or right-click: its card. Drag a pet to another room and its session moves to that board, so the
 // normal view shows the same change. Drag a room by its name to move it, by its corner to resize it; main.js
@@ -449,16 +450,19 @@
           h('button', { class: 'wtbtn sm danger', onclick: () => { askDel = null; api.world({ op: 'envDelete', env: asked.id }); } }, 'Delete'))));
   }
   // Too little room for the whole bar: the buttons lose their words first (they keep their titles), then the
-  // title its name and Back its key; the tabs keep what is left and scroll.
+  // title its name and Back its key; the tabs keep what is left and scroll. Not even room for the open tab: Back loses
+  // its word and the zoom its number.
   function fitBar() {
     const strip = bar.querySelector('.wtabs');
-    bar.classList.remove('c1', 'c2');
+    bar.classList.remove('c1', 'c2', 'c3');
     for (const c of ['c1', 'c2']) {
       const over = bar.scrollWidth > bar.clientWidth + 1 || (strip && strip.scrollWidth > strip.clientWidth + 1);
       if (!over) break;
       bar.classList.add(c);
     }
     if (!strip) return;
+    const now = strip.querySelector('.wtab.on');
+    if (now && now.offsetWidth + 4 > strip.clientWidth) bar.classList.add('c3');
     strip.scrollLeft = tabScroll;
     const t = (askDel || showTab) && strip.querySelector(askDel ? '.wtab.asking' : '.wtab.on');
     if (t) { // into sight
@@ -485,20 +489,21 @@
   }
 
   const lbl = (s) => h('span', { class: 'lbl' }, s); // hidden on a narrow screen (the button keeps its title)
+  const chick = () => { const s = h('span', { class: 'logo' }); s.innerHTML = P.petSvg('chick'); return s; }; // constant markup only
   function tools(names, w, all, allIds, every) {
     const env = (w.envs || []).find((e) => e.id === w.env);
     const flat = cardsOn();
     return [
       h('span', { class: 'wbrand', title: flat ? 'Flocklet, as cards. Click a session: its chat · drag it onto another card to move it there · right-click: its menu'
         : 'Flocklet. Click a pet: its chat · drag a pet to another room · drag a room by its name or corner · drag the floor to look around, wheel to zoom' },
-      icon('fullscreen'), h('span', { class: 'wtl' }, 'Flocklet')),
+      chick(), h('span', { class: 'wtl' }, 'Flocklet')),
       tabs(w, all, allIds),
       env && !env.all && h('div', { class: 'wadd' },
         h('button', { class: `wtbtn${adding ? ' on' : ''}`, title: 'Add a room to this environment', 'aria-expanded': adding ? 'true' : 'false',
           onclick: () => { adding = !adding; window.renderWorld(); } }, icon('plus'), lbl('Add room')),
         adding && h('div', { class: 'waddlist' }, picks(w, every, all, allIds))),
       h('span', { class: 'spacer' }),
-      h('div', { class: 'wlook', role: 'group', 'aria-label': 'Look' }, [['pets', 'Pets', 'Pets in their rooms (Cards: the rooms as cards)'], ['cards', 'Cards', 'The rooms as cards, like the normal view, still fullscreen']].map(([k, label, tip]) =>
+      h('div', { class: 'wlook', role: 'group', 'aria-label': 'Look' }, [['pets', 'Pets', 'Pets in their rooms (Cards: the rooms as cards)'], ['cards', 'Cards', 'The rooms as cards, like the normal view, still this big']].map(([k, label, tip]) =>
         h('button', { class: `wlookb${(k === 'cards') === flat ? ' on' : ''}`, title: tip, 'aria-pressed': (k === 'cards') === flat ? 'true' : 'false', 'data-look': k, onclick: () => setLook(k) }, label))),
       !flat && h('div', { class: 'wzoom', role: 'group', 'aria-label': 'Zoom' },
         h('button', { class: 'wtbtn sq', title: 'Zoom out (-)', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.25) }, icon('minus')),
@@ -521,15 +526,18 @@
       h('button', { class: `wtbtn${sideOn === 'settings' ? ' on' : ''}`, title: 'Settings: style, sounds, notifications…',
         'aria-pressed': sideOn === 'settings' ? 'true' : 'false', 'aria-label': 'Settings', onclick: () => setSide(sideOn === 'settings' ? null : 'settings') },
       icon('gear'), lbl('Settings')),
-      h('button', { class: 'wtbtn primary', title: 'Back to the normal view (Esc)', onclick: () => api.world({ op: 'close' }) },
-        icon('fullscreenExit'), 'Back', kbd('Esc')),
+      h('button', { class: 'wtbtn primary', title: 'Back to the normal view (Esc)', 'aria-label': 'Back to the normal view', onclick: () => api.world({ op: 'close' }) },
+        icon('back'), lbl('Back'), kbd('Esc')),
       h('div', { class: 'wwin', role: 'group', 'aria-label': 'Window' },
         h('button', { class: 'wtbtn sq', title: 'Minimise to the taskbar', 'aria-label': 'Minimise', onclick: () => api.world({ op: 'minimise' }) }, icon('minus')),
+        h('button', { class: 'wtbtn sq wfull', title: w.full ? 'Leave full screen: show the taskbar (F11)' : 'Full screen: cover the taskbar too (F11)', 'aria-label': 'Full screen', 'aria-pressed': w.full ? 'true' : 'false',
+          'data-focus': 'wfull', onclick: toggleFull }, icon(w.full ? 'fullscreenExit' : 'fullscreen')),
         h('button', { class: 'wtbtn sq wx', title: 'Close: Flocklet runs on in the background (the tray chick or Ctrl+Alt+A brings this back)', 'aria-label': 'Close, keep running in the background',
           onclick: () => api.world({ op: 'hide' }) }, icon('close'))),
     ];
   }
 
+  const toggleFull = () => api.world({ op: 'full', on: !(state.ui.world && state.ui.world.full) });
   function setLook(look) {
     if ((look === 'cards') === cardsOn()) return;
     open = null;
@@ -1306,6 +1314,7 @@
     if (askDel && !e.target.closest('.wask, .wtab.asking')) { askDel = null; window.renderWorld(); }
   }, true);
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'F11') { e.preventDefault(); if (!drag && !e.repeat) toggleFull(); return; }
     if (e.key !== 'Escape') { zoomKey(e); return; }
     if (drag) { land(e, true); return; }
     if (adding || askDel || placing) { adding = false; askDel = null; placing = null; window.renderWorld(); return; }

@@ -132,7 +132,8 @@
     }
     return out;
   }
-  // The saved world: names above pets (on by default), pets or cards (look: kept only when it is cards), its environments (only rooms of boards that still exist) and
+  // The saved world: names above pets (on by default), pets or cards (look: kept only when it is cards), over the taskbar
+  // too (full: kept only when it is), its environments (only rooms of boards that still exist) and
   // the one you had open. A world saved before environments had its rooms and camera on itself: "All rooms" gets them.
   function normalize(w, boardIds = []) {
     const ids = new Set(['main', ...boardIds]);
@@ -142,7 +143,7 @@
       if (e.all || typeof e.id !== 'string' || !ENV_ID.test(e.id) || e.id === ALL.id || envs.some((x) => x.id === e.id)) continue;
       if (envs.length < MAX_ENVS) envs.push(cleanEnv(e, ids, false));
     }
-    return { names: !(w && w.names === false), ...(w && w.look === 'cards' ? { look: 'cards' } : {}),
+    return { names: !(w && w.names === false), ...(w && w.look === 'cards' ? { look: 'cards' } : {}), ...(w && w.full === true ? { full: true } : {}),
       env: w && envs.some((e) => e.id === w.env) ? w.env : ALL.id, envs, spots: cleanSpots(w && w.spots, ids) };
   }
   // An environment's rooms, in the world's order (Main first, then the boards). ids: every room there is.
@@ -168,7 +169,7 @@
       layout[p] = (e.layout || {})[p] || 'row';
       for (const k of l) if (e.rooms[k]) rooms[k] = e.rooms[k];
     }
-    return { names: w.names, look: w.look === 'cards' ? 'cards' : 'pets', env: e.id, envs: w.envs.map((x) => ({ id: x.id, name: x.name, all: x.all, ids: members(x, ids) })),
+    return { names: w.names, look: w.look === 'cards' ? 'cards' : 'pets', full: w.full === true, env: e.id, envs: w.envs.map((x) => ({ id: x.id, name: x.name, all: x.all, ids: members(x, ids) })),
       ids: mem, top, kids, layout, hall: { ...(e.hall || {}) }, rooms, min: e.min.filter((id) => mem.includes(id)), cam: e.cam, spots: w.spots || {} };
   }
 
@@ -217,6 +218,7 @@
     const room = typeof op.room === 'string' && ids.includes(op.room) ? op.room : null;
     if (op.op === 'names') { next.names = op.on !== false; return next; }
     if (op.op === 'look') { if (op.look === 'cards') next.look = 'cards'; else delete next.look; return next; } // the toolbar's Pets | Cards
+    if (op.op === 'full') { if (op.on === true) next.full = true; else delete next.full; return next; } // over the taskbar too, or up to it
     if (op.op === 'spot') { // a pet's desk or bed, moved (in its room; another room starts from the rows again)
       const at = point(op.at);
       if (typeof op.key !== 'string' || !KEY.test(op.key) || !room || !['desk', 'bed'].includes(op.what) || !at) return null;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.3
+
+- The big Flocklet (the four-corner button in the sidebar) leaves the taskbar visible now: it fills the screen down to it.
+- A full screen button in its corner, between Minimise and Close, covers the taskbar too; F11 does the same. Flocklet
+  remembers which one you use.
+
 ## 0.10.2
 
 - A trash: pick up a session, in full screen or in the normal view, and a trash pops up at the bottom middle of the

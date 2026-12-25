@@ -243,10 +243,10 @@ test('talk: a session messaging another is kept as who -> whom (by key), never t
   const { store, hook, tick } = setup();
   store.applyRegistry([
     { sessionId: SID, hostSessionId: 'local_a', name: 'Sender', status: 'busy' },
-    { sessionId: 'cli-2', hostSessionId: 'local_b', name: 'Prismo secretary', status: 'idle' },
+    { sessionId: 'cli-2', hostSessionId: 'local_b', name: 'Garden planner', status: 'idle' },
   ]);
   hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't1', tool_input: { to: 'local_b', message: 'TOP SECRET' } });
-  hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't2', tool_input: { to: 'prismo secretary', message: 'x' } });
+  hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't2', tool_input: { to: 'garden planner', message: 'x' } });
   hook('PreToolUse', { tool_name: 'SendMessage', tool_use_id: 't3', tool_input: { to: 'nobody here', message: 'x' } });
   hook('PostToolUse', { tool_name: 'mcp__ccd_session__start_session', tool_use_id: 't4', tool_input: { prompt: 'do it' },
     tool_response: [{ type: 'text', text: 'Started session local_new1 for you.' }] });

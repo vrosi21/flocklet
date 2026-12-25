@@ -1369,7 +1369,7 @@ function renderShell(cards, ui) {
     railTabs(ui, cards),
     railWindows(ui, cards),
     h('span', { class: 'spacer' }),
-    h('button', { class: 'rbtn rworld', title: 'Flocklet, full screen: every board is a room (Esc brings you back)', 'aria-label': 'Flocklet, full screen',
+    h('button', { class: 'rbtn rworld', title: 'Big Flocklet: every board is a room (Esc brings you back)', 'aria-label': 'Big Flocklet',
       onclick: () => api.world({ op: 'open' }) }, icon('fullscreen')),
     railButton('settings', 'gear', 'Settings'),
     btn(bare ? 'eye' : 'eyeOff', bare ? 'Show the panels again' : 'Hide the panels (Main, Sessions / Settings, boards): only this sidebar stays',

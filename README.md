@@ -21,13 +21,14 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   In the sidebar, tabs switch the main card between Main and its boards (+ makes a new one), and toggles show or
   hide boards in their own windows. Drop a session on a tab or toggle to move it there. Boards get an icon, can be
   pet docks too, and join side by side or stack when you drop them next to each other.
-- **Full screen**: the four-corner button in the sidebar opens a Flocklet where every board is a room and your
+- **Big Flocklet**: the four-corner button in the sidebar opens a Flocklet where every board is a room and your
   sessions are pets at their desks: they type while working, pace while thinking, step up and jump when they need
   you, and their subagents trail along. When one session messages another, its pet walks over to chat (or sends a
   letter to another room). Drag pets between rooms to move sessions; place rooms anywhere, pan and zoom; each room
   wears its board's style. Environments are tabs with the rooms you pick, each with its own layout; minimise rooms
-  to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back; Close in the
-  corner keeps it running in the background, and the tray chick or Ctrl+Alt+A brings it back.
+  to a name bar. Sessions, Settings and each room's style are there too. It fills the screen down to
+  the taskbar; the button in its corner or F11 covers the taskbar too. Esc takes you back; Close keeps it running in
+  the background, and the tray chick or Ctrl+Alt+A brings it back.
 - **Your other computers**: pick one from your SSH settings, and the Claude sessions running there show up
   too, in the room of the same project. Click one that has Remote Control on to open it on claude.ai. Sessions on this
   PC that you can go on with from your phone carry a little phone.

@@ -11,7 +11,7 @@ const Grouping = require('../renderer/grouping');
 const { SessionStore } = require('../src/store');
 
 const WEB = 'session_01ABCDEFGHJKLMNPQRSTUVWX';
-const entry = (over = {}) => ({ sessionId: '11111111-aaaa', name: 'game-art', cwd: '/home/me/Projects/game', status: 'idle', statusUpdatedAt: 5000, bridgeSessionId: WEB, ...over });
+const entry = (over = {}) => ({ sessionId: '11111111-aaaa', name: 'lamp-post', cwd: '/home/me/Projects/game', status: 'idle', statusUpdatedAt: 5000, bridgeSessionId: WEB, ...over });
 function setup() {
   let t = 1_000_000;
   const store = new SessionStore({ now: () => t });
@@ -113,7 +113,7 @@ test('a session on another computer is a card by itself; a click goes to claude.
   const { store, card } = setup();
   store.applyRemote('laptop', [entry()]);
   const c = card();
-  assert.deepEqual([c.name, c.group, c.state, c.remote, c.web, c.canJump, c.hostId, c.terminal, c.remoteControl], ['game-art', 'active', 'idle', 'laptop', true, true, WEB, false, true]);
+  assert.deepEqual([c.name, c.group, c.state, c.remote, c.web, c.canJump, c.hostId, c.terminal, c.remoteControl], ['lamp-post', 'active', 'idle', 'laptop', true, true, WEB, false, true]);
   assert.equal(c.key, '11111111-aaaa', 'its key does not follow its Remote Control id');
   store.applyRemote('laptop', [entry({ bridgeSessionId: null })]);
   assert.equal(card().canJump, false, 'no Remote Control: nothing to open');
@@ -198,7 +198,7 @@ test("a session of this PC is never taken for another computer's", () => {
   const { store, card } = setup();
   store.applyRegistry([{ ...entry(), hostSessionId: 'local_abc' }]);
   store.applyRemote('laptop', [entry({ name: 'copy' })]);
-  assert.deepEqual([card().name, card().remote, card().hostId, card().remoteControl, card().web], ['game-art', null, 'local_abc', true, false]);
+  assert.deepEqual([card().name, card().remote, card().hostId, card().remoteControl, card().web], ['lamp-post', null, 'local_abc', true, false]);
   store.applyRegistry([{ ...entry({ bridgeSessionId: undefined }), hostSessionId: 'local_abc' }]);
   assert.equal(card().remoteControl, false, 'Remote Control turned off');
 });

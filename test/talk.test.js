@@ -5,7 +5,7 @@ const T = require('../src/talk.js');
 
 test('a send: the target only, by id or by name; never the text', () => {
   assert.deepStrictEqual(T.sendTarget('SendMessage', { to: 'local_abc-123', message: 'secret plan' }), { id: 'local_abc-123' });
-  assert.deepStrictEqual(T.sendTarget('SendMessage', { to: 'Prismo Secretary', message: 'x' }), { name: 'prismo secretary' });
+  assert.deepStrictEqual(T.sendTarget('SendMessage', { to: 'Garden Planner', message: 'x' }), { name: 'garden planner' });
   assert.deepStrictEqual(T.sendTarget('mcp__ccd_session_mgmt__send_message', { session_id: 'local_9f', message: 'x' }), { id: 'local_9f' });
   assert.strictEqual(T.sendTarget('SendMessage', { to: '*' }), null, 'a broadcast has no one to walk to');
   assert.strictEqual(T.sendTarget('Bash', { to: 'local_abc' }), null);

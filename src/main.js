@@ -541,7 +541,7 @@ function rebuildTrayMenu() {
     ...(pending ? [{ label: `Restart to update to ${pending}`, click: () => updates.install() }, { type: 'separator' }] : []),
     ...(worldWin ? [
       { label: worldAway() ? 'Restore Flocklet' : 'Minimise to tray', accelerator: HOTKEY, registerAccelerator: false, click: () => { if (worldAway()) bringWorld(); else hideWorld(); } },
-      { label: 'Leave full screen', click: closeWorld },
+      { label: 'Back to the normal view', click: closeWorld },
     ] : [{ label: win && win.isVisible() ? 'Minimise to tray' : 'Restore Flocklet', accelerator: HOTKEY, registerAccelerator: false, click: toggleWindow }]),
     { label: 'View', submenu: [
       { label: 'Panel', type: 'radio', checked: !!cfg && !cfg.dock && !cfg.collapsed, click: () => setView({ dock: false, collapsed: false }) },
@@ -1208,7 +1208,8 @@ function noteLastCrash() {
 // ---------- the fullscreen Flocklet ("world" in the code): a room per board ----------
 // Its own window over the whole screen (not on top of everything: a pet's chat opens in front of it). While it is
 // open, Main and the board windows are hidden; leaving brings back what was showing. A pet moved to another room
-// moves its session to that board, so the normal view shows the same change. Its corner has Minimise (to the taskbar)
+// moves its session to that board, so the normal view shows the same change. It fills the screen down to the taskbar, or
+// covers that too (cfg.world.full: the button in its corner, or F11). Its corner also has Minimise (to the taskbar)
 // and Close (off the screen; Flocklet runs on, and the tray chick or the hotkey brings it back as it was).
 let worldWin = null;
 let worldUp = false; // it has been on screen (before that it is only loading)
@@ -1217,13 +1218,13 @@ const fakeTalks = []; // dev copy tests: talks made up by test:op fakeTalk
 let worldHadMain = false;
 function openWorld() {
   if (worldWin && !worldWin.isDestroyed()) { bringWorld(); return; }
-  const d = screen.getDisplayMatching(win.getBounds());
-  // Exactly the display, by our own hand (fitWorld), not Electron's fullscreen: with Windows' invisible resize border
+  const area = worldArea(screen.getDisplayMatching(win.getBounds()));
+  // Exactly this area, by our own hand (fitWorld), not Electron's fullscreen: with Windows' invisible resize border
   // (thickFrame) that came out 14 px too wide, onto the next display, and stopped above the taskbar. A window that
-  // covers the whole display puts the taskbar behind it.
+  // covers the whole display puts the taskbar behind it; one that ends at the taskbar leaves it in front.
   const w = new BrowserWindow({
-    ...d.bounds, frame: false, thickFrame: false, show: false, title: 'Flocklet', backgroundColor: '#18191d',
-    skipTaskbar: BG, resizable: false, maximizable: false,
+    ...area, frame: false, thickFrame: false, show: false, title: 'Flocklet', backgroundColor: '#18191d',
+    skipTaskbar: BG, resizable: false, maximizable: false, fullscreenable: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: !BG,
@@ -1233,8 +1234,8 @@ function openWorld() {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (ev) => ev.preventDefault());
   w.webContents.on('did-finish-load', () => { if (!w.isDestroyed()) w.webContents.setZoomFactor(Z()); pushState(); });
-  w.setBounds(d.bounds); // (a new window is cut down to the part above the taskbar)
-  // Moved to another display (Win+Shift+arrow), a display plugged in, gone or changed: it fits again.
+  w.setBounds(area); // (a new window is cut down to the part above the taskbar)
+  // Moved to another display (Win+Shift+arrow), a display or the taskbar changed: it fits again.
   let refit = null;
   const fitSoon = () => { clearTimeout(refit); refit = setTimeout(() => { if (worldWin === w) fitWorld(); }, 120); };
   for (const e of ['move', 'resize', 'show', 'restore']) w.on(e, fitSoon);
@@ -1267,18 +1268,20 @@ function openWorld() {
   worldHadMain = false;
   log('world', { open: true });
 }
-// The display it is on, all of it.
+// What it fills of a display: all of it, or the part the taskbar leaves free.
+const worldArea = (d) => (cfg.world.full ? d.bounds : d.workArea);
 const worldDisplay = () => screen.getDisplayMatching(worldWin.getBounds());
 function worldFits() {
   if (!worldWin || worldWin.isDestroyed()) return false;
   const a = worldWin.getBounds();
-  const { bounds: b, scaleFactor } = worldDisplay();
-  const slack = scaleFactor % 1 ? 1 : 0; // at 125 %, 150 %, ... Windows' pixels and Electron's do not line up exactly
+  const d = worldDisplay();
+  const b = worldArea(d);
+  const slack = d.scaleFactor % 1 ? 1 : 0; // at 125 %, 150 %, ... Windows' pixels and Electron's do not line up exactly
   return ['x', 'y', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= slack);
 }
 function fitWorld() {
   if (!worldWin || worldWin.isDestroyed() || worldWin.isMinimized() || worldFits()) return;
-  worldWin.setBounds(worldDisplay().bounds);
+  worldWin.setBounds(worldArea(worldDisplay()));
 }
 const worldAway = () => !!worldWin && !worldWin.isDestroyed() && worldUp && (worldWin.isMinimized() || !worldWin.isVisible());
 // In front of you, or it was until you clicked the tray chick just now. (The test copy's never has the focus.)
@@ -1324,6 +1327,7 @@ ipcMain.on('ui:world', (_e, op) => {
     if (!next) return;
     cfg.world = next;
     saveConfig();
+    if (op.op === 'full') fitWorld();
     if (op.op !== 'cam') pushState(); // the page has its camera already
     if (op.op !== 'cam') log('world', { op: op.op });
   }
