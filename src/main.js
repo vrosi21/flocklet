@@ -23,6 +23,7 @@ const { readContext } = require('./context');
 
 const Release = require('./release');
 const Boards = require('./boards');
+const { trashSpot } = require('./trash');
 const HookPolicy = require('./hookPolicy');
 const World = require('../renderer/rooms');
 const Queue = require('./queue');
@@ -509,7 +510,7 @@ function revealWindow() {
 
 function toggleWindow() {
   if (!win) return;
-  if (worldWin) { closeWorld(); return; } // in fullscreen: back to the normal view
+  if (worldWin) { if (worldAway() || !worldInFront()) bringWorld(); else hideWorld(); return; } // fullscreen: away and back, as it was
   if (win.isVisible()) win.hide(); else revealWindow();
 }
 
@@ -538,7 +539,10 @@ function rebuildTrayMenu() {
   const pending = updates.ready();
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(pending ? [{ label: `Restart to update to ${pending}`, click: () => updates.install() }, { type: 'separator' }] : []),
-    { label: win && win.isVisible() ? 'Minimise to tray' : 'Restore Flocklet', accelerator: HOTKEY, registerAccelerator: false, click: toggleWindow },
+    ...(worldWin ? [
+      { label: worldAway() ? 'Restore Flocklet' : 'Minimise to tray', accelerator: HOTKEY, registerAccelerator: false, click: () => { if (worldAway()) bringWorld(); else hideWorld(); } },
+      { label: 'Leave full screen', click: closeWorld },
+    ] : [{ label: win && win.isVisible() ? 'Minimise to tray' : 'Restore Flocklet', accelerator: HOTKEY, registerAccelerator: false, click: toggleWindow }]),
     { label: 'View', submenu: [
       { label: 'Panel', type: 'radio', checked: !!cfg && !cfg.dock && !cfg.collapsed, click: () => setView({ dock: false, collapsed: false }) },
       { label: 'Minimised bar', type: 'radio', checked: !!cfg && !cfg.dock && cfg.collapsed, click: () => setView({ dock: false, collapsed: true }) },
@@ -871,6 +875,21 @@ ipcMain.handle('ui:remote', (_e, op) => {
 // The names in your SSH settings, for a one-click list in Settings (the dev copy reads yours only if told to).
 ipcMain.handle('ui:sshNames', () => (DEV ? (process.env.FLOCKLET_SSH_CONFIG ? Remote.sshNames(process.env.FLOCKLET_SSH_CONFIG) : []) : Remote.sshNames()));
 ipcMain.on('ui:hideCard', (_e, id) => { if (typeof id === 'string') store.hide(id); });
+// Let go over the trash: these sessions leave Flocklet, pinned or not. Nothing is deleted and nothing changes in Claude;
+// one is back, where it was, when you prompt it or it needs you (store.js hide), or when you pin it in Sessions.
+function dropSessions(keys) {
+  const want = new Set((Array.isArray(keys) ? keys.slice(0, 300) : []).filter((k) => typeof k === 'string' && KEY_RE.test(k)));
+  const gone = (lastCards || []).filter((c) => want.has(c.key) && c.group === 'active');
+  cfg.pins = cfg.pins.filter((k) => !want.has(k));
+  for (const c of gone) {
+    const fc = FAKE && FAKE.find((x) => x.key === c.key); // dev copy tests
+    if (fc) fc.group = 'idle'; else store.hide(c.id);
+  }
+  if (gone.length) log('trash', { sessions: gone.length });
+  saveConfig();
+  pushState();
+}
+ipcMain.on('ui:drop', (_e, keys) => dropSessions(keys));
 // The panel sends only an intent; the reply is built from the original hook payload.
 ipcMain.on('ui:decide', (_e, requestId, action) => {
   const p = typeof requestId === 'string' && broker.get(requestId);
@@ -901,7 +920,7 @@ ipcMain.on('ui:set', (e, patch) => {
   if ([0, 1, 2, 3].includes(patch?.glass)) cfg.glass = patch.glass;
   if (PanelSize.ZOOMS.includes(patch?.zoom) && patch.zoom !== cfg.zoom) {
     cfg.zoom = patch.zoom;
-    for (const w of [win, tourWin, carryWin, ...[...boardWins.values()].map((bw) => bw.win)]) {
+    for (const w of [win, tourWin, carryWin, trashWin, ...[...boardWins.values()].map((bw) => bw.win)]) {
       if (w && !w.isDestroyed()) w.webContents.setZoomFactor(cfg.zoom);
     }
     for (const bw of boardWins.values()) fitBoard(bw);
@@ -1050,7 +1069,9 @@ if (FAKE) ipcMain.on('test:op', (_e, op) => {
     saveConfig();
     pushState();
   }
-  if (op && op.op === 'windows') log('test windows', { main: mainShown(), world: !!worldWin && !worldWin.isDestroyed() && worldWin.isVisible() });
+  if (op && op.op === 'windows') log('test windows', { main: mainShown(), world: !!worldWin && !worldWin.isDestroyed() && worldWin.isVisible(), away: worldAway(), fits: worldFits(), trash: trash && trash.rect, mainAt: win.getBounds() });
+  if (op && op.op === 'worldBounds' && worldWin && op.rect) worldWin.setBounds(op.rect); // moved or resized from outside
+  if (op && op.op === 'toggle') toggleWindow(); // the hotkey and the tray chick
   if (op && op.op === 'size') { // a panel height / width you would set by dragging its edges
     if ('maxHeight' in op) cfg.maxHeight = op.maxHeight == null ? null : Number(op.maxHeight);
     if (op.width) cfg.width = Number(op.width);
@@ -1187,16 +1208,22 @@ function noteLastCrash() {
 // ---------- the fullscreen Flocklet ("world" in the code): a room per board ----------
 // Its own window over the whole screen (not on top of everything: a pet's chat opens in front of it). While it is
 // open, Main and the board windows are hidden; leaving brings back what was showing. A pet moved to another room
-// moves its session to that board, so the normal view shows the same change.
+// moves its session to that board, so the normal view shows the same change. Its corner has Minimise (to the taskbar)
+// and Close (off the screen; Flocklet runs on, and the tray chick or the hotkey brings it back as it was).
 let worldWin = null;
+let worldUp = false; // it has been on screen (before that it is only loading)
+let worldBlurAt = 0;
 const fakeTalks = []; // dev copy tests: talks made up by test:op fakeTalk
 let worldHadMain = false;
 function openWorld() {
-  if (worldWin && !worldWin.isDestroyed()) { worldWin.focus(); return; }
+  if (worldWin && !worldWin.isDestroyed()) { bringWorld(); return; }
   const d = screen.getDisplayMatching(win.getBounds());
+  // Exactly the display, by our own hand (fitWorld), not Electron's fullscreen: with Windows' invisible resize border
+  // (thickFrame) that came out 14 px too wide, onto the next display, and stopped above the taskbar. A window that
+  // covers the whole display puts the taskbar behind it.
   const w = new BrowserWindow({
-    ...d.bounds, frame: false, show: false, title: 'Flocklet', backgroundColor: '#18191d',
-    fullscreen: !BG, skipTaskbar: BG, resizable: false, maximizable: false,
+    ...d.bounds, frame: false, thickFrame: false, show: false, title: 'Flocklet', backgroundColor: '#18191d',
+    skipTaskbar: BG, resizable: false, maximizable: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: !BG,
@@ -1206,6 +1233,16 @@ function openWorld() {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (ev) => ev.preventDefault());
   w.webContents.on('did-finish-load', () => { if (!w.isDestroyed()) w.webContents.setZoomFactor(Z()); pushState(); });
+  w.setBounds(d.bounds); // (a new window is cut down to the part above the taskbar)
+  // Moved to another display (Win+Shift+arrow), a display plugged in, gone or changed: it fits again.
+  let refit = null;
+  const fitSoon = () => { clearTimeout(refit); refit = setTimeout(() => { if (worldWin === w) fitWorld(); }, 120); };
+  for (const e of ['move', 'resize', 'show', 'restore']) w.on(e, fitSoon);
+  const displays = ['display-added', 'display-removed', 'display-metrics-changed'];
+  for (const e of displays) screen.on(e, fitSoon);
+  for (const e of ['show', 'hide', 'minimize', 'restore']) w.on(e, rebuildTrayMenu); // the tray menu says Minimise or Restore
+  w.on('blur', () => { worldBlurAt = Date.now(); });
+  w.on('close', (e) => { if (!quitting && worldWin === w) { e.preventDefault(); hideWorld(); } }); // Alt+F4, or Close on the taskbar
   // Main stays up until the world is on screen. Hiding it first handed Windows' focus to the app behind it, and
   // Windows then refused the world's focus (a background app may not take it): the world opened behind that app
   // and Flocklet looked minimised. On top for a moment, so it comes in above everything even then.
@@ -1214,20 +1251,51 @@ function openWorld() {
     if (shown || w.isDestroyed() || worldWin !== w) return;
     shown = true;
     clearTimeout(late);
-    if (BG) w.showInactive();
-    else { w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.focus(); w.setAlwaysOnTop(false); }
+    worldUp = true;
+    bringWorld();
     worldHadMain = mainShown();
     if (worldHadMain) win.hide();
     syncBoards(); // board windows hide with Main
-    dlog('world shown', { focused: w.isFocused(), full: w.isFullScreen() });
+    dlog('world shown', { focused: w.isFocused(), fits: worldFits() });
   };
   const late = setTimeout(showWorld, 4000); // no first paint yet: show it anyway
   w.once('ready-to-show', showWorld);
-  w.on('closed', () => { clearTimeout(late); if (worldWin === w) { worldWin = null; leftWorld(); } });
+  w.on('closed', () => { clearTimeout(late); clearTimeout(refit); for (const e of displays) screen.removeListener(e, fitSoon); if (worldWin === w) { worldWin = null; leftWorld(); } });
   w.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { view: 'world' } });
   worldWin = w;
+  worldUp = false;
   worldHadMain = false;
   log('world', { open: true });
+}
+// The display it is on, all of it.
+const worldDisplay = () => screen.getDisplayMatching(worldWin.getBounds());
+function worldFits() {
+  if (!worldWin || worldWin.isDestroyed()) return false;
+  const a = worldWin.getBounds();
+  const { bounds: b, scaleFactor } = worldDisplay();
+  const slack = scaleFactor % 1 ? 1 : 0; // at 125 %, 150 %, ... Windows' pixels and Electron's do not line up exactly
+  return ['x', 'y', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= slack);
+}
+function fitWorld() {
+  if (!worldWin || worldWin.isDestroyed() || worldWin.isMinimized() || worldFits()) return;
+  worldWin.setBounds(worldDisplay().bounds);
+}
+const worldAway = () => !!worldWin && !worldWin.isDestroyed() && worldUp && (worldWin.isMinimized() || !worldWin.isVisible());
+// In front of you, or it was until you clicked the tray chick just now. (The test copy's never has the focus.)
+const worldInFront = () => BG || worldWin.isFocused() || Date.now() - worldBlurAt < 600;
+function hideWorld() {
+  if (!worldWin || worldWin.isDestroyed() || !worldUp) return;
+  worldWin.hide();
+  log('world', { away: true });
+}
+// On screen, above everything it opens over (it does not stay on top), and focused.
+function bringWorld() {
+  const w = worldWin;
+  if (!w || w.isDestroyed() || !worldUp) return; // still loading: it comes by itself
+  if (w.isMinimized()) w.restore();
+  if (BG) w.showInactive();
+  else { w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.focus(); w.setAlwaysOnTop(false); }
+  fitWorld();
 }
 function closeWorld() {
   const w = worldWin;
@@ -1238,6 +1306,7 @@ function closeWorld() {
 }
 function leftWorld() {
   if (quitting) return; // quitting with the world open: Main and the boards are gone already
+  rebuildTrayMenu();
   if (worldHadMain && win && !win.isDestroyed()) revealWindow();
   syncBoards();
   pushState();
@@ -1247,7 +1316,9 @@ function leftWorld() {
 ipcMain.on('ui:world', (_e, op) => {
   if (!op || typeof op !== 'object') return;
   if (op.op === 'open') openWorld();
-  else if (op.op === 'close') closeWorld();
+  else if (op.op === 'close') closeWorld(); // back to the normal view
+  else if (op.op === 'minimise') { if (worldWin && worldUp) worldWin.minimize(); }
+  else if (op.op === 'hide') hideWorld();
   else { // names, environments (tabs), a room's place or minimised, the camera: rooms.js apply
     const next = World.apply(cfg.world, op, ['main', ...cfg.boards.map((b) => b.id)]);
     if (!next) return;
@@ -1259,7 +1330,7 @@ ipcMain.on('ui:world', (_e, op) => {
 });
 
 // ---------- windows beside Main: boards, Settings, the carried pet ----------
-// They share the overlay page (renderer/index.html): ?board=<id>, ?view=settings, ?view=carry.
+// They share the overlay page (renderer/index.html): ?board=<id>, ?view=settings, ?view=carry, ?view=trash.
 function paneWindow({ x, y, width, height, title, query }) {
   const w = new BrowserWindow({
     x, y, width, height, title,
@@ -1628,7 +1699,46 @@ function visibleRect(w) { // a window without its transparent margins (8 px, 16 
   return { x: r.x + px(8), y: r.y + px(8), width: r.width - px(16), height: r.height - px(24) };
 }
 const contains = (r, p) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+// ---- the trash: at the bottom middle of the screen you are on, while you carry a session (renderer/trash.js) ----
+let trashWin = null;
+let trashLoaded = false;
+let trash = null; // while it shows: { n, display, rect }
+let trashOff = null;
+const TRASH_W = 220, TRASH_H = 150; // page pixels
+const tellTrash = (m) => { if (trashLoaded && trashWin && !trashWin.isDestroyed()) trashWin.webContents.send('carry', m); };
+const trashShows = () => ({ op: 'show', n: trash.n, theme: cfg.theme, mode: Themes.resolveMode(cfg.theme, nativeTheme.shouldUseDarkColors) });
+function placeTrash(p) {
+  const d = screen.getDisplayNearestPoint(p);
+  if (trash.display === d.id) return;
+  const size = { width: px(TRASH_W), height: px(TRASH_H) };
+  const taken = [win, ...[...boardWins.values()].map((bw) => bw.win)].filter((w) => w && !w.isDestroyed() && w.isVisible()).map(visibleRect);
+  trash.display = d.id;
+  trash.rect = { ...trashSpot(d.workArea, size, taken), ...size };
+  trashWin.setBounds(trash.rect);
+}
+function showTrash(n, p) {
+  if (!trashWin || trashWin.isDestroyed()) {
+    trashLoaded = false;
+    trashWin = paneWindow({ x: -4000, y: -4000, width: px(TRASH_W), height: px(TRASH_H), title: 'Flocklet trash', query: { view: 'trash' } });
+    trashWin.setIgnoreMouseEvents(true);
+    trashWin.setFocusable(false);
+    trashWin.webContents.once('did-finish-load', () => { trashLoaded = true; if (trash) tellTrash(trashShows()); });
+  }
+  clearTimeout(trashOff);
+  trash = { n };
+  placeTrash(p);
+  trashWin.showInactive();
+  trashWin.setAlwaysOnTop(true, 'screen-saver');
+  tellTrash(trashShows());
+}
+function endTrash(ate = false) {
+  if (!trash) return;
+  trash = null;
+  tellTrash({ op: ate ? 'eat' : 'hide' });
+  trashOff = setTimeout(() => { if (!trash && !trashWin.isDestroyed()) trashWin.hide(); }, 900); // it slides away first
+}
 function dropTarget(p) {
+  if (trash && contains(trash.rect, p)) return { key: 'trash' };
   const over = (w) => w && !w.isDestroyed() && w.isVisible() && contains(visibleRect(w), p);
   for (const bw of boardWins.values()) if (over(bw.win)) return { key: bw.id, win: bw.win, board: bw.id };
   if (over(win)) return { key: 'main', win, board: cfg.view };
@@ -1639,13 +1749,17 @@ function setHover(t) {
   if (!carry || carry.hover === key) return;
   const all = [win, ...[...boardWins.values()].map((bw) => bw.win)];
   for (const w of all) if (w && !w.isDestroyed()) w.webContents.send('dropzone', !!(t && t.win === w));
+  if (trash) tellTrash({ op: 'hot', on: key === 'trash' });
   carry.hover = key;
 }
 const pointOf = (op) => ({ x: Math.round(Math.max(-1e5, Math.min(1e5, Number(op.x) || 0))), y: Math.round(Math.max(-1e5, Math.min(1e5, Number(op.y) || 0))) });
 function carryTick(p) {
   if (!carry || !carry.out || !carryWin || carryWin.isDestroyed()) return;
-  carryWin.setPosition(Math.round(p.x - px(CARRY_W) / 2), Math.round(p.y - px(12)));
-  setHover(dropTarget(p));
+  if (trash) placeTrash(p); // on another display now: it comes along
+  const t = dropTarget(p);
+  if (t.key === 'trash') carryWin.setPosition(Math.round(trash.rect.x + (trash.rect.width - px(CARRY_W)) / 2), Math.round(trash.rect.y - px(16))); // it hangs above the open lid
+  else carryWin.setPosition(Math.round(p.x - px(CARRY_W) / 2), Math.round(p.y - px(12)));
+  setHover(t);
 }
 function stopFollow() {
   if (!carry) return;
@@ -1667,7 +1781,7 @@ const cleanCarryInfo = (i) => ({
 function cleanItems(it) {
   if (!it || typeof it !== 'object') return null;
   const keys = Array.isArray(it.keys) ? [...new Set(it.keys.filter((k) => typeof k === 'string' && KEY_RE.test(k)))].slice(0, 300) : [];
-  const out = { keys, name: Boards.cleanName(it.name, 'Board') };
+  const out = { keys, own: Array.isArray(it.own) ? keys.filter((k) => it.own.includes(k)) : keys, name: Boards.cleanName(it.name, 'Board') };
   if (typeof it.project === 'string' && it.project.length <= 400) out.project = it.project;
   if (typeof it.group === 'string' && cfg.groups.some((g) => g.id === it.group)) out.group = it.group;
   return keys.length || out.project != null || out.group != null ? out : null;
@@ -1691,6 +1805,7 @@ function carryDrop(items, p, from = null) {
   const t = dropTarget(p);
   const before = contentNow();
   if (t.key === 'none') { pushState(); return; } // on Settings: nothing moves
+  if (t.key === 'trash') { dropSessions(items.own); endTrash(true); return; }
   const src = boardById(from);
   if (t.key === 'new' && wholeBoard(src, items)) { // the board itself moves there (no empty twin left behind)
     placeBoardAt(src, p, t);
@@ -1724,6 +1839,8 @@ ipcMain.on('ui:carry', (e, op) => {
     if (carry) stopFollow();
     carry = { info: cleanCarryInfo(op.info), out: false, hover: null };
     if (carryLoaded) carryWin.webContents.send('carry', { op: 'set', info: carry.info });
+    const n = op.info && op.info.trash; // how many sessions you carry (a group or a board: none, no trash)
+    if (Number.isInteger(n) && n > 0) showTrash(Math.min(n, 300), pointOf(op)); else endTrash();
     return;
   }
   if (!carry || !carryWin || carryWin.isDestroyed()) return;
@@ -1755,13 +1872,15 @@ ipcMain.on('ui:carry', (e, op) => {
       return;
     }
     const items = cleanItems(op.items);
-    carryWin.webContents.send('carry', { op: 'land' });
+    carryWin.webContents.send('carry', { op: 'land', trash: dropTarget(p).key === 'trash' });
     const w = carryWin;
     setTimeout(() => { if (!w.isDestroyed() && !carry) w.hide(); }, 320);
     carry = null;
     if (items) carryDrop(items, p, typeof op.from === 'string' ? op.from : null); else pushState();
+    endTrash();
   } else if (op.op === 'cancel' || op.op === 'end') {
     stopFollow();
+    endTrash();
     carryWin.hide();
     carry = null;
   }
@@ -1774,7 +1893,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) {
   app.setAppUserModelId(AUMID);
   // Launching again shows the panel; launching with --quit closes the running copy cleanly.
   app.on('second-instance', (_e, argv) => {
-    if (argv.includes('--quit')) app.quit(); else revealWindow();
+    if (argv.includes('--quit')) app.quit(); else if (worldWin) bringWorld(); else revealWindow();
   });
   app.on('window-all-closed', () => { /* tray app: keep running */ });
   // Anything that crashes or ends unexpectedly is written to the log (names and codes only).

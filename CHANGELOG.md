@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.2
+
+- A trash: pick up a session, in full screen or in the normal view, and a trash pops up at the bottom middle of the
+  screen. Its lid opens when you are over it; let go and the session leaves Flocklet, pinned or not. Nothing is deleted
+  and nothing changes in Claude. It is back, in the same room, when you prompt it or it needs you, or when you pin it in
+  Sessions.
+- A session you removed no longer sends a "done" notification.
+- Fix: a session on another computer that you hid while it worked came back a few seconds later.
+- Fix: full screen covers exactly one display, taskbar included. It was 14 pixels too wide, which showed on the display
+  beside it, and ended above the taskbar.
+- It stays exact when you move it to another display (Win+Shift+arrow), or when one is plugged in, unplugged or changed.
+- Minimise and Close in the top right corner of full screen. Minimise puts it on the taskbar. Close takes it off the
+  screen while Flocklet runs on; the tray chick or Ctrl+Alt+A brings it back as you left it.
+- In full screen, the tray chick and Ctrl+Alt+A now send it away and bring it back, like the normal view. Back or Esc
+  still returns to the normal view, and so does "Leave full screen" in the tray menu.
+
 ## 0.10.1
 
 - Other computers: Settings lists the names in your SSH settings; one click adds one. Only the names are read, no key

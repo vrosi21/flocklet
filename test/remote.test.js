@@ -165,6 +165,23 @@ test('a card you closed stays closed, after a restart too, until it does somethi
   assert.deepEqual(b.store.deckKeys(), ['11111111-aaaa']);
 });
 
+test('closed in the middle of a turn: it stays closed for that turn, and is back at the next one or when it needs you', () => {
+  const { store, card } = setup();
+  const poll = (status, at) => { store.applyRemote('laptop', [entry({ status, statusUpdatedAt: at })]); return card().group; };
+  poll('busy', 6000);
+  store.hide('11111111-aaaa');
+  assert.equal(card().group, 'idle');
+  assert.deepEqual([poll('busy', 6000), poll('busy', 7000)], ['idle', 'idle'], 'still that turn');
+  assert.equal(poll('idle', 8000), 'idle', 'its end does not bring it back');
+  assert.equal(poll('busy', 9000), 'active', 'the next turn does');
+  store.hide('11111111-aaaa');
+  assert.equal(poll('waiting', 10000), 'active', 'it needs you');
+  store.hide('11111111-aaaa');
+  assert.deepEqual([poll('waiting', 10000), poll('busy', 11000)], ['idle', 'idle'], 'you saw that question; answered elsewhere it works on');
+  poll('idle', 12000);
+  assert.equal(poll('busy', 13000), 'active');
+});
+
 test('ended there: the card stays until you close it; computer removed: all its sessions go', () => {
   const { store, card } = setup();
   store.applyRemote('laptop', [entry({ status: 'busy' }), entry({ sessionId: '22222222-bbbb' })]);

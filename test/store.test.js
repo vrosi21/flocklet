@@ -132,6 +132,14 @@ test('finished cards stay until X, come back on new activity, and survive restar
   hook('UserPromptSubmit');
   assert.equal(card().group, 'active', 'new activity brings it back');
 
+  store.hide(SID); // in the middle of that turn
+  hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't9' });
+  hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't9' });
+  hook('Stop', { last_assistant_message: 'All set.' });
+  assert.equal(card().group, 'idle', 'the rest of the turn does not');
+  hook('UserPromptSubmit');
+  assert.equal(card().group, 'active', 'your next prompt does');
+
   const fresh = new SessionStore();
   fresh.restoreDeck(['local_k']);
   fresh.applyRegistry([{ sessionId: 'cli-new', hostSessionId: 'local_k', status: 'idle' }]);

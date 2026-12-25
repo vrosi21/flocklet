@@ -1,3 +1,4 @@
-- **Add a computer with one click**: Settings → Other computers lists the names in your SSH settings. Click one, and the Claude sessions running there show up as pets.
-- **It tells you what is wrong**: a bad name, a refused key or a changed identity each get their own message, and there is a "Try again" button.
-- **Safer connections**: Flocklet connects only to computers your PC already knows, never asks for a password, and does not keep knocking when a computer turns it away.
+- **Trash**: pick up a session and a trash pops up at the bottom middle of the screen, in full screen and in the normal view. Drop the session there and it leaves Flocklet. Nothing is deleted in Claude, and it comes back when you prompt it or it needs you.
+- **Full screen fits**: it covers exactly one display, taskbar included, and no longer spills onto the display beside it. It fits again when you move it or plug in another display.
+- **Minimise and Close**: two buttons in the top right corner of full screen. Close keeps Flocklet running in the background; the tray chick or Ctrl+Alt+A brings it back as you left it.
+- Back or Esc still takes you to the normal view.

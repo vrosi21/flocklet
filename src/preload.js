@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('agentdeck', {
   drag: (edge, phase, dx, dy) => ipcRenderer.send('ui:drag', String(edge), String(phase), Number(dx) || 0, Number(dy) || 0),
   jump: (hostId) => ipcRenderer.send('ui:jump', hostId),
   hideCard: (id) => ipcRenderer.send('ui:hideCard', id),
+  drop: (keys) => ipcRenderer.send('ui:drop', keys),
   decide: (requestId, action) => ipcRenderer.send('ui:decide', requestId, action),
   set: (patch) => ipcRenderer.send('ui:set', patch),
   undoTheme: () => ipcRenderer.send('ui:undoTheme'),

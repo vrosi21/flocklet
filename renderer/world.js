@@ -18,8 +18,9 @@
 // Every pet has a desk and a bed: idle, it sleeps in its bed. "Beds & desks" lets you move them.
 // A new session with no room waits in Main's room with a "New" tag: click it to say where it lives.
 // Pets | Cards (the toolbar): the same rooms as cards, the normal view's rows in a grid, without leaving fullscreen.
+// While you carry a session the trash shows at the bottom middle (trash.js).
 // Drag a session onto another card to move it there; a room's menu, rename, minimise and styles work as on the map.
-// Loaded after app.js and uses its globals (state, api, VIEW, h, pet, icon, kbd, P, T, petColor, card, emote,
+// Loaded after app.js and trash.js and uses app.js's globals (state, api, VIEW, h, pet, icon, kbd, P, T, petColor, card, emote,
 // sessionMenu, closeMenu, bubbleOf, bubbleSig, seenBubbles, dockWord, WAIT_LABEL, boardSquare, systemDark).
 (function () {
   if (VIEW !== 'world') return;
@@ -70,7 +71,8 @@
   let hideTill = null; // { id, from, until }: a room you just put elsewhere is not drawn where it was until main says so
   const hint = h('div', { class: 'whint', 'aria-hidden': 'true' }); // what letting go does, beside the pointer
   hint.hidden = true;
-  root.append(hint);
+  const bin = window.FlockletTrash.make(); // while you carry a session: let go over it and it leaves Flocklet (not Claude)
+  root.append(hint, bin.el);
 
   const allRooms = (ui) => [{ id: 'main', name: 'Main', board: null }, ...(ui.boards || []).map((b) => ({ id: b.id, name: b.name, board: b }))];
   const rooms = (ui) => { const here = (ui.world && ui.world.ids) || ['main']; return allRooms(ui).filter((r) => here.includes(r.id)); }; // this environment's
@@ -521,6 +523,10 @@
       icon('gear'), lbl('Settings')),
       h('button', { class: 'wtbtn primary', title: 'Back to the normal view (Esc)', onclick: () => api.world({ op: 'close' }) },
         icon('fullscreenExit'), 'Back', kbd('Esc')),
+      h('div', { class: 'wwin', role: 'group', 'aria-label': 'Window' },
+        h('button', { class: 'wtbtn sq', title: 'Minimise to the taskbar', 'aria-label': 'Minimise', onclick: () => api.world({ op: 'minimise' }) }, icon('minus')),
+        h('button', { class: 'wtbtn sq wx', title: 'Close: Flocklet runs on in the background (the tray chick or Ctrl+Alt+A brings this back)', 'aria-label': 'Close, keep running in the background',
+          onclick: () => api.world({ op: 'hide' }) }, icon('close'))),
     ];
   }
 
@@ -1000,6 +1006,7 @@
       el.classList.add('lifted');
       document.documentElement.classList.add('carrying');
       drag = { ...p, el, fly, from: from.dataset.room, dx: r.left - p.x, dy: r.top - p.y };
+      bin.show();
       step(e);
       return;
     }
@@ -1020,12 +1027,14 @@
       fly.classList.add('flying');
       fly.classList.remove('on');
       fly.style.setProperty('--fz', String(cam.z)); // as big as the pets you see
+      fly.style.zIndex = ''; // above everything, not where it stood
       fly.style.left = `${r.left + r.width / 2}px`;
       fly.style.top = `${r.bottom}px`;
       root.append(fly);
       el.classList.add('ghosting');
       document.documentElement.classList.add('carrying');
       drag = { ...p, el, fly, dx: r.left + r.width / 2 - p.x, dy: r.bottom - p.y };
+      bin.show();
     } else if (p.kind === 'furn') {
       const el = map.querySelector(p.what === 'desk' ? `.wdesk[data-desk="${CSS.escape(p.key)}"]` : `.wbed[data-bed="${CSS.escape(p.key)}"]`);
       const fl = el && el.closest('.rfloor');
@@ -1065,13 +1074,32 @@
     }
     step(e);
   }
+  // Over the trash? A pet you pick up where the trash is must have left it once, so a small move never throws it away.
+  function binned(d, e) {
+    const on = bin.over(e.clientX, e.clientY);
+    if (!on) d.armed = true;
+    const hot = on && !!d.armed;
+    bin.hot(hot);
+    if (hot) bin.hold(d.fly, d.kind === 'pet'); else d.fly.classList.remove('overbin');
+    return hot;
+  }
+  // Let go over the trash: it falls in and is gone here at once; main does the same and its state follows.
+  function throwOut(d) {
+    bin.eat(d.fly);
+    d.el.classList.remove('ghosting', 'lifted');
+    for (const x of map.querySelectorAll('.wcard.target')) x.classList.remove('target');
+    api.drop([d.key]);
+    state = { ...state, cards: state.cards.map((x) => (x.key === d.key ? { ...x, group: 'idle', pinned: false } : x)) };
+    missed = false;
+    window.renderWorld();
+  }
   const cardAt = (x, y) => { const t = document.elementFromPoint(x, y); return t && t.closest('.wcard[data-room]'); };
   function step(e) {
     const d = drag;
     if (d.kind === 'row') {
       d.fly.style.left = `${e.clientX + d.dx}px`;
       d.fly.style.top = `${e.clientY + d.dy}px`;
-      const over = cardAt(e.clientX, e.clientY);
+      const over = binned(d, e) ? null : cardAt(e.clientX, e.clientY);
       for (const x of map.querySelectorAll('.wcard.target')) if (x !== over) x.classList.remove('target');
       if (over) over.classList.add('target');
       showHint(over ? (over.dataset.room === d.from ? 'Keep it here' : `Move to ${nameOf(over.dataset.room)}`) : '', e.clientX, e.clientY);
@@ -1085,7 +1113,7 @@
     if (d.kind === 'pet') {
       d.fly.style.left = `${e.clientX + d.dx}px`;
       d.fly.style.top = `${e.clientY + d.dy}px`;
-      mark(roomAt(e.clientX, e.clientY));
+      mark(binned(d, e) ? null : roomAt(e.clientX, e.clientY));
       return;
     }
     if (d.kind === 'furn') { // within its room's hall
@@ -1135,6 +1163,10 @@
     document.documentElement.classList.remove('carrying', 'panning');
     mark(null);
     showHint('');
+    if (d.kind === 'pet' || d.kind === 'row') {
+      if (!cancel && binned(d, e)) { throwOut(d); return; }
+      bin.hide();
+    }
     if (d.kind === 'pan') {
       if (cancel) cam = d.cam0;
       applyCam(true);

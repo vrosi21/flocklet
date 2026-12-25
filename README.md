@@ -14,6 +14,8 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   colours per session; resize, fold groups, pin sessions.
 - **Drag to arrange**: pick up a card, a pet or a group and drop it where you want it. The card folds into
   its pet while you carry it, and a parent takes its children along. Busy pets do a little emote now and then.
+- **Trash**: while you carry a session, a trash pops up at the bottom middle of the screen. Drop it there and it leaves
+  Flocklet; in Claude nothing changes. It is back when you prompt it or it needs you.
 - **Boards**: drag a group or a session out of the panel and it becomes a board of its own, with its own name and
   style. Drop it near the panel and it sticks there and moves with it; drop it anywhere else and it floats free.
   In the sidebar, tabs switch the main card between Main and its boards (+ makes a new one), and toggles show or
@@ -24,7 +26,8 @@ that shows what its agent is doing, so you can keep working elsewhere and still 
   you, and their subagents trail along. When one session messages another, its pet walks over to chat (or sends a
   letter to another room). Drag pets between rooms to move sessions; place rooms anywhere, pan and zoom; each room
   wears its board's style. Environments are tabs with the rooms you pick, each with its own layout; minimise rooms
-  to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back.
+  to a name bar. Sessions, Settings and each room's style are there too. Esc takes you back; Close in the
+  corner keeps it running in the background, and the tray chick or Ctrl+Alt+A brings it back.
 - **Your other computers**: pick one from your SSH settings, and the Claude sessions running there show up
   too, in the room of the same project. Click one that has Remote Control on to open it on claude.ai. Sessions on this
   PC that you can go on with from your phone carry a little phone.

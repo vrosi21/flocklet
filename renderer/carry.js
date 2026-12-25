@@ -6,11 +6,13 @@
 // empty desktop to make a new board (src/boards.js). Drop it on a tab or toggle in the sidebar to move it to that
 // board, or on + for a new one. A board's own tab or toggle can be dragged too: to the other part of the sidebar
 // (on the main card / its own window) or out of Flocklet (its own window, right there).
+// While you carry a card the trash shows at the bottom middle of the screen (trash.js): drop it there and it leaves
+// Flocklet (not Claude).
 // Loaded after app.js and uses its globals (state, api, VIEW, onDeck, myBoard, boardSquare, G, P, h, pet, render,
 // emote, carryHold, afterRender, renderMissed, petFor, menuFor).
 (function () {
   if (VIEW === 'carry') { carryPage(); return; }
-  if (VIEW === 'world') return; // fullscreen has its own drags (world.js)
+  if (VIEW === 'world' || VIEW === 'trash') return; // fullscreen has its own drags (world.js)
   const START_PX = 6; // a press that moves less than this is a click
   const NEST_H = 46; // the landing spot in the panel, while you carry
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,7 +128,8 @@
     d.x = r0 ? r0.left + r0.width / 2 - d.cw / 2 : d.px - d.cw / 2;
     d.y = r0 ? r0.top : d.py - d.ch / 2;
     carrier.style.transform = `translate(${d.x}px, ${d.y}px)`;
-    api.carry({ op: 'start', info: carryInfo(d) }); // main readies the pet that follows you outside this window
+    const own = d.kind === 'card' ? itemsOf(d).own.length : 0; // a group has no trash
+    api.carry({ op: 'start', info: { ...carryInfo(d), trash: own }, x: d.sx, y: d.sy }); // main readies the pet that follows you outside this window, and the trash
     anim(body.firstChild, [{ transform: 'scale(0.85)' }, { transform: 'scale(1.2) translateY(-3px)', offset: 0.45 }, { transform: 'none' }],
       { duration: 280, easing: 'ease-out' });
 
@@ -361,8 +364,8 @@
   // so its new sessions follow it; "Ungrouped" moves its cards).
   function itemsOf(d) {
     if (d.kind === 'card') {
-      const keys = d.sec.items.slice(d.i, d.end).map((x) => x.key);
-      return { keys, name: d.card.name || 'Board' };
+      const unit = d.sec.items.slice(d.i, d.end);
+      return { keys: unit.map((x) => x.key), own: unit.filter((x) => !x.ghost).map((x) => x.key), name: d.card.name || 'Board' }; // own: without a parent that is really elsewhere
     }
     const keys = d.sec.items.map((x) => x.key);
     const it = { keys, name: d.sec.label || 'Board' };
@@ -616,8 +619,9 @@
         ang = 0;
         av = 0;
       } else if (m.op === 'land' && body) {
-        body.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(1.15, 0.8)', opacity: 1, offset: 0.4 }, { transform: 'scale(0.4) translateY(10px)', opacity: 0 }],
-          { duration: 300, easing: 'ease-in', fill: 'forwards' });
+        body.animate(m.trash ? [{ translate: '0 0', opacity: 1 }, { translate: '0 -8px', opacity: 1, offset: 0.35 }, { translate: '0 52px', scale: 0.15, opacity: 0.2 }]
+          : [{ transform: 'none', opacity: 1 }, { transform: 'scale(1.15, 0.8)', opacity: 1, offset: 0.4 }, { transform: 'scale(0.4) translateY(10px)', opacity: 0 }],
+        { duration: 300, easing: 'ease-in', fill: 'forwards' });
       }
     });
     const tick = () => {

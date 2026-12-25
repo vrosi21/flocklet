@@ -4,7 +4,7 @@ const api = window.agentdeck;
 // Which window this page is: Main, a board (?board=<id>), the carried pet (?view=carry) or the fullscreen Flocklet (?view=world).
 const PARAMS = new URLSearchParams(location.search);
 const BOARD_ID = PARAMS.get('board');
-const VIEW = BOARD_ID ? 'board' : ['carry', 'world'].includes(PARAMS.get('view')) ? PARAMS.get('view') : 'main';
+const VIEW = BOARD_ID ? 'board' : ['carry', 'trash', 'world'].includes(PARAMS.get('view')) ? PARAMS.get('view') : 'main';
 document.documentElement.classList.add(`v-${VIEW}`);
 // The cards this page shows: its board's (a board window), or the board opened on Main's card, or Main's own.
 const myBoard = () => (VIEW === 'board' ? BOARD_ID : (state && state.ui.boardView) || null);
@@ -309,7 +309,7 @@ window.addEventListener('blur', () => closeMenu(true));
     tip.style.top = `${Math.max(4, y)}px`;
   };
   document.addEventListener('mouseover', (e) => {
-    if (innerWidth < 240 || innerHeight < 150 || VIEW === 'carry') return; // a small window (dock, bare sidebar)
+    if (innerWidth < 240 || innerHeight < 150 || VIEW === 'carry' || VIEW === 'trash') return; // a small window (dock, bare sidebar)
     const el = e.target.closest && e.target.closest('[title], [data-tip]');
     if (el === target) return;
     hide();
@@ -1447,7 +1447,7 @@ function popRail(rail) {
 let lastKeys = null; // the cards on this page last time: new ones pop in
 function render() {
   if (holdRender || carryHold) { renderMissed = true; return; }
-  if (VIEW === 'carry' || !state) return;
+  if (VIEW === 'carry' || VIEW === 'trash' || !state) return;
   if (VIEW === 'world') { // world.js
     const f = focusAfterRender;
     focusAfterRender = null;
@@ -1645,7 +1645,7 @@ function listContent(list) {
 }
 function reportSize() {
   const panel = document.getElementById('panel');
-  if (VIEW === 'carry' || VIEW === 'world') return;
+  if (VIEW === 'carry' || VIEW === 'trash' || VIEW === 'world') return;
   let height = 0;
   let listFull = 0;
   for (const el of panel.children) {

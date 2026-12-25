@@ -49,3 +49,14 @@ test('context: last main-thread usage, % only for known window sizes', () => {
   assert.equal(windowFor('claude-sonnet-5-5[1m]'), 1000000);
   assert.equal(readContext(path.join(dir, 'missing.jsonl')), null);
 });
+
+test('a session you removed from Flocklet finishes quietly, but still says when it needs you', () => {
+  const prev = new Map();
+  const at = (state, group) => transitions(prev, [{ key: 'k', name: 'Docs', state, group }]);
+  at('working', 'idle');
+  assert.deepEqual(at('done', 'idle'), []);
+  at('working', 'active');
+  assert.deepEqual(at('done', 'active').map((n) => n.kind), ['done']);
+  at('working', 'idle');
+  assert.deepEqual(at('waiting', 'active').map((n) => n.kind), ['waiting']);
+});

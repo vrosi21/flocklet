@@ -1141,7 +1141,7 @@ html.v-world, html.v-world body { width: 100%; height: 100%; background: var(--b
 .world { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --room: var(--accent); --gz: 1; }
 /* above everything on the map (a pet's card is 900, the "no rooms yet" card 5, the side card 30): its drop-downs
    and the delete question hang over the map and must never be under them */
-.wtools { position: relative; z-index: 950; flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 18px;
+.wtools { position: relative; z-index: 950; flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 18px;
   background: var(--card); box-shadow: 0 1px 0 var(--line), var(--float); }
 /* .wbrand, not .wtitle: that is a waiting card's question, which shows in the world too */
 .wbrand { flex: none; display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; white-space: nowrap; }
@@ -1166,6 +1166,11 @@ html.panning, html.panning * { cursor: grabbing !important; }
 .wzoom .wtbtn { height: 28px; background: none; }
 .wzoom .wtbtn:hover { background: var(--hover); }
 .wtbtn.sq { width: 28px; padding: 0; justify-content: center; }
+/* the corner: minimise and close, as on any window */
+.wwin { flex: none; display: flex; align-items: center; gap: 2px; }
+.wwin .wtbtn { width: 32px; background: none; }
+.wwin .wtbtn:hover { background: var(--hover); }
+.wwin .wtbtn.wx:hover { background: var(--err); color: #fff; }
 .wtbtn.zpct { min-width: 54px; padding: 0 6px; justify-content: center; font-variant-numeric: tabular-nums; }
 
 .room { position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -1460,3 +1465,39 @@ input.wtab.edit { width: 180px; color: var(--text); background: var(--field); bo
 input.rname.redit { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 7px; border: 1.5px solid var(--room); background: var(--field);
   color: var(--text); outline: none; font-family: var(--font-body); font-size: 13px; font-weight: 650; }
 .wpop .petpop { margin-top: 6px; }
+
+/* ---------- the trash: while you carry a session (renderer/trash.js) ---------- */
+.v-trash #shell, .v-trash .rz { display: none; }
+.trash { position: fixed; left: 50%; bottom: 10px; z-index: 980; width: 196px; margin-left: -98px; pointer-events: none; display: grid; justify-items: center; }
+.tbox { display: grid; justify-items: center; gap: 7px; opacity: 0; transform: translateY(120px) scale(0.7);
+  transition: transform 0.26s cubic-bezier(.5, 0, .8, .4), opacity 0.2s 0.06s; }
+.trash.on .tbox { opacity: 1; transform: none; transition: transform 0.42s cubic-bezier(.2, 1.5, .4, 1), opacity 0.12s; }
+.tcan { width: 66px; height: 66px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; color: var(--text);
+  background: var(--card); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35), 0 0 0 2px color-mix(in srgb, var(--text) 24%, transparent);
+  transition: transform 0.24s cubic-bezier(.3, 1.6, .5, 1), background 0.14s, color 0.14s; }
+.tcan svg { width: 38px; height: 38px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.world .trash { bottom: 16px; width: 240px; margin-left: -120px; } /* fullscreen: there is room */
+.world .tcan { width: 88px; height: 88px; }
+.world .tcan svg { width: 50px; height: 50px; }
+.world .tword { font-size: 12.5px; line-height: 17px; }
+.world .tword b { font-size: 14px; }
+.wpet.flying.overbin, .wfly.overbin { transition: left 0.13s ease-out, top 0.13s ease-out, scale 0.13s ease-out; }
+.wfly.overbin { scale: 0.4; }
+.tcan .tbin { fill: color-mix(in srgb, currentColor 14%, transparent); }
+.tlid { transform-box: fill-box; transform-origin: 100% 100%; transition: transform 0.24s cubic-bezier(.3, 1.6, .5, 1); }
+.trash.on .tlid { animation: tlid-hop 2.2s 0.34s ease-in-out infinite; }
+.trash.hot .tcan { background: var(--err); color: var(--bg); transform: scale(1.16) translateY(-3px); }
+.trash.hot .tlid { animation: none; transform: translateY(-2px) rotate(34deg); }
+.trash.eat .tcan { background: var(--err); color: var(--bg); animation: tcan-eat 0.5s ease-out; }
+.trash.eat .tlid { animation: tlid-eat 0.5s ease-out; }
+.tword { display: grid; justify-items: center; padding: 4px 11px 5px; border-radius: 11px; font: 650 11px/15px var(--font-body); white-space: nowrap;
+  color: var(--muted); background: var(--card); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--line); }
+.tword b { font-size: 12px; font-weight: 750; color: var(--text); }
+@keyframes tlid-hop { 0%, 24%, 100% { transform: none; } 8% { transform: translateY(-3px) rotate(9deg); } 16% { transform: rotate(-2deg); } }
+@keyframes tlid-eat { 0%, 46% { transform: translateY(-2px) rotate(34deg); } 62% { transform: translateY(1px) rotate(-3deg); } 100% { transform: none; } }
+@keyframes tcan-eat { 0%, 48% { transform: scale(1.16) translateY(-3px); } 62% { transform: scale(1.24, 1) translateY(3px); } 80% { transform: scale(0.98, 1.08); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tbox, .trash.on .tbox { transform: none; transition: opacity 0.12s; }
+  .tcan, .tlid, .wpet.flying.overbin, .wfly.overbin { transition: none; }
+  .trash .tcan, .trash .tlid, .trash.on .tlid { animation: none; }
+}

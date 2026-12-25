@@ -15,7 +15,7 @@ function transitions(prev, cards, { enabled = true, quiet = [], first = false } 
       out.push({ key: c.key, hostId: c.hostId, kind: 'waiting',
         title: `${c.name} ${WAIT_TEXT[c.waiting && c.waiting.kind] || 'needs you'}`,
         body: clip((c.waiting && c.waiting.title) || 'Open it to continue.', 180) });
-    } else if (c.state === 'done' && (before === 'working' || before === 'waiting')) {
+    } else if (c.state === 'done' && c.group !== 'idle' && (before === 'working' || before === 'waiting')) {
       out.push({ key: c.key, hostId: c.hostId, kind: 'done', title: `${c.name} is done`, body: clip(c.lastMessage || 'Finished its turn.', 180) });
     } else if (c.state === 'error') {
       out.push({ key: c.key, hostId: c.hostId, kind: 'error', title: `${c.name} stopped`, body: clip(c.error || 'Stopped with an error.', 180) });

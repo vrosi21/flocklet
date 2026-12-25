@@ -23,6 +23,7 @@ function blank(id) {
     id, hostId: null, regName: null, desktopTitle: null, cwd: null, entrypoint: null,
     inRegistry: false, inDesktop: false, parentHostId: null, lastActivityAt: 0,
     onDeck: false,          // shown as a card until the user clicks X
+    closedIn: null,         // on another computer: working or waiting when you closed its card, and still in that turn
     webId: null,            // under Remote Control: its id on claude.ai
     remote: null, inRemote: false, offline: false, // on another computer: which, its process runs, it is out of reach
     transcriptPath: null, context: null, // { tokens, pct, window, model }
@@ -130,7 +131,10 @@ class SessionStore {
     const r = this.sessions.get(id);
     if (!r) return;
     r.onDeck = false;
-    if (r.remote) this.closed.add(r.id);
+    if (r.remote) {
+      this.closed.add(r.id);
+      r.closedIn = r.state === 'working' || r.state === 'waiting' ? r.state : null;
+    }
     if (!r.inDesktop && !r.inRegistry && !r.inRemote) this._forget(r);
     this._emit();
   }
@@ -238,7 +242,11 @@ class SessionStore {
       const fresh = !r.inRemote;
       Object.assign(r, { remote: host, inRemote: true, offline: false, entrypoint: 'remote' });
       this._applyEntry(r, e, at);
-      if (r.state === 'working' || r.state === 'waiting') { r.onDeck = true; this.closed.delete(r.id); }
+      // Closed in the middle of a turn, it stays closed for the rest of that turn, unless it starts to wait for you.
+      const busy = r.state === 'working' || r.state === 'waiting';
+      const back = busy && (!r.closedIn || (r.state === 'waiting' && r.closedIn !== 'waiting'));
+      r.closedIn = busy && !back ? r.state : null;
+      if (back) { r.onDeck = true; this.closed.delete(r.id); }
       else if (fresh && !this.closed.has(r.id)) r.onDeck = true;
     }
     for (const r of [...this.sessions.values()]) {
